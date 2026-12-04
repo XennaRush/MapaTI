@@ -1,0 +1,42 @@
+# Dependencias
+node_modules/
+
+# Variables de entorno (se conserva .env.example)
+.env
+.env.*
+*.local
+!.env.example
+
+# Builds
+dist/
+build/
+
+# Cobertura de pruebas
+coverage/
+.nyc_output/
+*.lcov
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Archivos temporales del sistema y editores
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.tmp
+*.temp
+*.swp
+*~
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Configuración local de Claude Code (sensible / personal)
+.claude/settings.local.json
+CLAUDE.local.md
