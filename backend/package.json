@@ -13,7 +13,7 @@
     "dev": "node --watch src/server.js",
     "db:check": "node src/scripts/check-neo4j.js",
     "db:init": "node src/scripts/init-neo4j.js",
-    "test": "node --test"
+    "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
     "cors": "^2.8.6",
