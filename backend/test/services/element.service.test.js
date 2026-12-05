@@ -4,8 +4,8 @@ import { describe, it } from 'node:test';
 import { NotFoundError, ValidationError } from '../../src/errors/http-errors.js';
 import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS, WriteQueue } from '../../src/infrastructure/write-queue.js';
 import { ELEMENT_QUERIES } from '../../src/repositories/element.repository.js';
-import { createElementService } from '../../src/services/element.service.js';
-import { createElementStore, createFakeDb, FIXED_NOW } from '../helpers/fake-neo4j.js';
+import { buildPagination, createElementService } from '../../src/services/element.service.js';
+import { createElementStore, createFakeDb, fakeNode, FIXED_NOW } from '../helpers/fake-neo4j.js';
 
 const UUID_V4_LOWER = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const EXISTING = {
@@ -340,4 +340,122 @@ describe('createElementService', () => {
   it('exige sus dependencias', () => {
     assert.throws(() => createElementService({}), TypeError);
   });
+});
+
+describe('elementService.listElements', () => {
+  const listQueries = new Set(Object.values(ELEMENT_QUERIES.LIST_ELEMENTS));
+  const node = (id) => fakeNode({
+    id, name: id, kind: 'server', status: 'active', createdAt: FIXED_NOW, updatedAt: FIXED_NOW,
+  });
+
+  /**
+   * Respuestas enlatadas por consulta exacta: COUNT -> total, LIST -> nodes.
+   * El doble no filtra ni ordena; las pruebas verifican lo que el servicio envía.
+   */
+  function setupList({ total = 0, nodes = [], failWith } = {}) {
+    const db = createFakeDb({
+      failWith,
+      onRun: (query) => {
+        if (query === ELEMENT_QUERIES.COUNT_ELEMENTS) return [{ total }];
+        if (listQueries.has(query)) return nodes.map((id) => ({ e: node(id) }));
+        throw new Error('Doble de prueba: consulta no esperada.');
+      },
+    });
+    const queue = spyQueue();
+    const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+    return { service, db, queue };
+  }
+
+  it('ejecuta COUNT y luego LIST dentro de una sola executeRead y una sola sesión', async () => {
+    const { service, db } = setupList({ total: 2, nodes: ['a', 'b'] });
+    await service.listElements({});
+    assert.equal(db.calls.sessionsOpened, 1);
+    assert.equal(db.calls.sessionsClosed, 1);
+    assert.equal(db.calls.executeRead.length, 1);
+    assert.equal(db.calls.executeWrite.length, 0);
+    assert.equal(db.calls.runs.length, 2);
+    assert.equal(db.calls.runs[0].query, ELEMENT_QUERIES.COUNT_ELEMENTS);
+    assert.equal(db.calls.runs[1].query, ELEMENT_QUERIES.LIST_ELEMENTS['createdAt:desc']);
+  });
+
+  it('no utiliza la cola de escritura', async () => {
+    const { service, queue } = setupList({ total: 1, nodes: ['a'] });
+    await service.listElements({});
+    assert.equal(queue.enqueueCalls, 0);
+  });
+
+  it('devuelve los elementos serializados y la paginación', async () => {
+    const { service } = setupList({ total: 2, nodes: ['a', 'b'] });
+    const { items, pagination } = await service.listElements({});
+    assert.deepEqual(items.map((e) => e.id), ['a', 'b']);
+    assert.equal(typeof items[0].createdAt, 'string');
+    assert.deepEqual(pagination, {
+      page: 1, limit: 20, total: 2, totalPages: 1, hasNextPage: false, hasPreviousPage: false,
+    });
+  });
+
+  it('envía filtros combinados, skip y limit con los tipos correctos', async () => {
+    const { service, db } = setupList({ total: 50, nodes: ['x'] });
+    await service.listElements({
+      kind: 'database', status: 'active', search: '  db  ', sortBy: 'kind', page: '3', limit: '10',
+    });
+    const [count, list] = db.calls.runs;
+    assert.deepEqual(count.params, { kind: 'database', status: 'active', search: 'db' });
+    assert.equal(list.query, ELEMENT_QUERIES.LIST_ELEMENTS['kind:asc']);
+    assert.equal(list.params.kind, 'database');
+    assert.equal(list.params.status, 'active');
+    assert.equal(list.params.search, 'db');
+    assert.equal(list.params.skip.toNumber(), 20);
+    assert.equal(list.params.limit.toNumber(), 10);
+  });
+
+  it('sin filtros envía null para kind, status y search', async () => {
+    const { service, db } = setupList({ total: 0 });
+    await service.listElements({});
+    assert.deepEqual(db.calls.runs[0].params, { kind: null, status: null, search: null });
+  });
+
+  it('no consulta la página si empieza después del último elemento', async () => {
+    const { service, db } = setupList({ total: 5 });
+    const { items, pagination } = await service.listElements({ page: '2', limit: '5' });
+    assert.deepEqual(items, []);
+    assert.equal(pagination.total, 5);
+    assert.equal(db.calls.runs.length, 1);
+  });
+
+  it('con total 0 no ejecuta LIST', async () => {
+    const { service, db } = setupList({ total: 0 });
+    const { items } = await service.listElements({});
+    assert.deepEqual(items, []);
+    assert.equal(db.calls.runs.length, 1);
+  });
+
+  it('parámetros inválidos no abren sesión', async () => {
+    const { service, db } = setupList();
+    await assert.rejects(service.listElements({ limit: '500' }), ValidationError);
+    assert.equal(db.calls.sessionsOpened, 0);
+  });
+
+  it('un fallo de Neo4j se propaga y la sesión se cierra', async () => {
+    const failure = new Error('fallo de lectura');
+    const { service, db } = setupList({ failWith: failure });
+    await assert.rejects(service.listElements({}), (err) => err === failure);
+    assert.equal(db.calls.sessionsClosed, 1);
+  });
+});
+
+describe('buildPagination', () => {
+  for (const [caso, input, expected] of [
+    ['total 0', { page: 1, limit: 20, total: 0 }, { totalPages: 0, hasNextPage: false, hasPreviousPage: false }],
+    ['una página exacta', { page: 1, limit: 10, total: 10 }, { totalPages: 1, hasNextPage: false, hasPreviousPage: false }],
+    ['resto en la última página', { page: 1, limit: 10, total: 21 }, { totalPages: 3, hasNextPage: true, hasPreviousPage: false }],
+    ['página intermedia', { page: 2, limit: 10, total: 21 }, { totalPages: 3, hasNextPage: true, hasPreviousPage: true }],
+    ['última página', { page: 3, limit: 10, total: 21 }, { totalPages: 3, hasNextPage: false, hasPreviousPage: true }],
+    ['fuera de rango', { page: 9, limit: 10, total: 21 }, { totalPages: 3, hasNextPage: false, hasPreviousPage: true }],
+    ['fuera de rango con total 0', { page: 2, limit: 20, total: 0 }, { totalPages: 0, hasNextPage: false, hasPreviousPage: true }],
+  ]) {
+    it(caso, () => {
+      assert.deepEqual(buildPagination(input), { ...input, ...expected });
+    });
+  }
 });
