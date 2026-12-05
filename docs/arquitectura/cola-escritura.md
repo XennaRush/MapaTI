@@ -17,7 +17,27 @@ Serializar **todas** las operaciones que modifican el grafo, para que las compro
 | Tiempo máximo de espera en cola | 15 s, desde que se encola hasta que comienza | La cola. |
 | Tiempo máximo de transacción Neo4j | 30 s (`NEO4J_WRITE_TRANSACTION_TIMEOUT_MS`) | El driver, mediante la opción `timeout` de `executeWrite`. |
 
-Son dos tiempos distintos. El de espera solo cuenta **antes** de comenzar: una operación que lo agota se rechaza y **nunca** se ejecuta. Una operación que ya ha comenzado **no** se cancela por la cola; su duración la limita únicamente el *timeout* de la transacción.
+## Tiempos: qué limita cada uno
+
+Hay cuatro magnitudes distintas. Solo las dos primeras son parámetros de MapaTI.
+
+| Magnitud | Valor | Origen | Qué limita |
+|---|---|---|---|
+| **Espera para entrar en la cola** | 15 s | `WRITE_QUEUE_TIMEOUT_MS` (cola) | El tiempo desde que se encola hasta que la operación **comienza**. Si se agota, la operación se rechaza (`WRITE_QUEUE_TIMEOUT`) y nunca se ejecuta. Deja de contar en cuanto comienza. |
+| **Límite de cada transacción** | 30 s | `NEO4J_WRITE_TRANSACTION_TIMEOUT_MS`, pasado como `timeout` a `executeWrite` | La duración de **cada intento** de transacción. Lo aplica el **servidor** Neo4j, que la aborta al superarlo. No limita la operación completa si hay reintentos. |
+| **Ventana de reintentos del driver** | 30 s (predeterminado) | `maxTransactionRetryTime` del driver; el proyecto **no** lo configura (`config/neo4j.js` solo fija `disableLosslessIntegers`) | Durante cuánto tiempo, contado desde el **primer fallo**, el driver sigue programando nuevos intentos ante errores reintentables (`ServiceUnavailable`, `SessionExpired`, errores transitorios). Entre intentos espera 1 s, 2 s, 4 s, 8 s… (±20 %). |
+| **Ocupación de la cola por una operación** | Sin límite garantizado | Resultado de las anteriores | Todo el tiempo que la operación tarda en resolverse, **incluidos los reintentos y sus esperas**. La cola nunca interrumpe una operación iniciada. |
+
+Valores predeterminados comprobados en el driver instalado (`neo4j-driver` 6.3.2, `neo4j-driver-core/lib/internal/transaction-executor.js` y `constants.js`): reintentos 30 s, retardo inicial 1 s, multiplicador 2, *jitter* 0,2; tiempo de conexión 30 s; espera para obtener conexión del *pool* 60 s.
+
+### Ocupación de la cola: estimación, no garantía
+
+- **Caso habitual:** una escritura sencilla dura milisegundos y libera la cola enseguida.
+- **Con reintentos:** el driver solo decide si reintenta comparando el tiempo transcurrido **desde el primer fallo** con la ventana de 30 s; un intento que empieza dentro de la ventana puede terminar fuera de ella. Por tanto, la ocupación puede superar ampliamente 30 s. Una cota orientativa en el peor caso es la suma del primer intento (hasta 30 s), la ventana de reintentos (30 s), la última espera entre intentos (hasta unos 19 s) y el último intento (hasta 30 s): **del orden de 1,5 a 2 minutos**.
+- **Fuera de esa cota:** fallos de red en los que el servidor no llega a aplicar su *timeout* dependen además de los tiempos de conexión y del *pool* del driver. Por eso la ocupación máxima **no está garantizada** por la configuración actual.
+- **Efecto sobre las demás solicitudes:** mientras una operación ocupa la cola, las que esperan agotan sus 15 s y reciben `503 WRITE_QUEUE_TIMEOUT`. Es el comportamiento previsto ante una base de datos degradada, no un error de la cola.
+
+Esta tarea solo documenta los valores actuales; ajustar `maxTransactionRetryTime` u otros límites sería una decisión aparte.
 
 ## Comportamiento
 
@@ -67,7 +87,8 @@ Reglas:
 - Las validaciones **puramente locales** se hacen antes de encolar, para no ocupar la cola con peticiones inválidas.
 - Toda comprobación que dependa del estado del grafo se hace (o se **repite**) **dentro** de la transacción, aunque se haya consultado antes fuera de la cola.
 - Las escrituras de varios pasos (por ejemplo, reasignar un técnico) van en una única transacción.
-- `executeWrite` puede reintentar ante errores transitorios; la cola permanece ocupada durante los reintentos.
+- `executeWrite` puede reintentar ante errores transitorios; la cola permanece ocupada durante los reintentos (ver «Tiempos»).
+- Como un reintento puede repetir una transacción que en realidad ya se confirmó, la escritura debe ser idempotente: generar los identificadores **fuera** de la función transaccional y usar `MERGE … ON CREATE SET` por ese identificador (ejemplo real: `backend/src/repositories/element.repository.js`).
 
 ## Limitaciones
 
