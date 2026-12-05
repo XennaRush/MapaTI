@@ -4,8 +4,11 @@ import { describe, it } from 'node:test';
 import { ValidationError } from '../../src/errors/http-errors.js';
 import {
   ELEMENT_KINDS,
+  ELEMENT_SORT_FIELDS,
+  ELEMENT_STATUSES,
   validateCreateElementInput,
   validateElementId,
+  validateListElementsQuery,
 } from '../../src/validation/element.validation.js';
 
 /** Comprueba que lanza ValidationError (400) cuyo mensaje contiene el fragmento. */
@@ -145,4 +148,145 @@ describe('validateElementId', () => {
       assertInvalid(() => validateElementId(id), /no es un UUID válido/);
     });
   }
+});
+
+describe('validateListElementsQuery', () => {
+  /** Simula req.query de Express 5 (parser 'simple'): objeto sin prototipo. */
+  const q = (params) => Object.assign(Object.create(null), params);
+
+  it('aplica los valores predeterminados sin parámetros', () => {
+    assert.deepEqual(validateListElementsQuery(q({})), {
+      page: 1, limit: 20, skip: 0, kind: null, status: null, search: null, sortBy: 'createdAt', sortOrder: 'desc',
+    });
+    assert.deepEqual(validateListElementsQuery(), validateListElementsQuery(q({})));
+  });
+
+  it('acepta todos los parámetros válidos y calcula skip', () => {
+    assert.deepEqual(validateListElementsQuery(q({
+      page: '3', limit: '100', kind: 'access_point', status: 'inactive', search: 'web', sortBy: 'updatedAt', sortOrder: 'asc',
+    })), {
+      page: 3, limit: 100, skip: 200, kind: 'access_point', status: 'inactive', search: 'web', sortBy: 'updatedAt', sortOrder: 'asc',
+    });
+  });
+
+  it('acepta todos los kind y status del modelo v0.3', () => {
+    assert.deepEqual(ELEMENT_STATUSES, ['active', 'inactive']);
+    for (const kind of ELEMENT_KINDS) assert.equal(validateListElementsQuery(q({ kind })).kind, kind);
+    for (const status of ELEMENT_STATUSES) assert.equal(validateListElementsQuery(q({ status })).status, status);
+  });
+
+  describe('orden', () => {
+    it('admite exactamente los cinco campos aprobados', () => {
+      assert.deepEqual(ELEMENT_SORT_FIELDS, ['name', 'kind', 'status', 'createdAt', 'updatedAt']);
+    });
+
+    for (const [sortBy, expected] of [
+      ['name', 'asc'], ['kind', 'asc'], ['status', 'asc'], ['createdAt', 'desc'], ['updatedAt', 'desc'],
+    ]) {
+      it(`sortBy=${sortBy} sin sortOrder usa ${expected}`, () => {
+        assert.equal(validateListElementsQuery(q({ sortBy })).sortOrder, expected);
+      });
+    }
+
+    it('un sortOrder explícito prevalece sobre el predeterminado', () => {
+      assert.equal(validateListElementsQuery(q({ sortBy: 'name', sortOrder: 'desc' })).sortOrder, 'desc');
+      assert.equal(validateListElementsQuery(q({ sortBy: 'createdAt', sortOrder: 'asc' })).sortOrder, 'asc');
+    });
+
+    it('solo sortOrder: sortBy conserva createdAt', () => {
+      const { sortBy, sortOrder } = validateListElementsQuery(q({ sortOrder: 'asc' }));
+      assert.equal(sortBy, 'createdAt');
+      assert.equal(sortOrder, 'asc');
+    });
+  });
+
+  describe('valores vacíos', () => {
+    it('se tratan como ausentes y aplican los predeterminados', () => {
+      const params = { page: '', limit: ' ', kind: '', status: '  ', search: '   ', sortBy: '', sortOrder: '' };
+      assert.deepEqual(validateListElementsQuery(q(params)), validateListElementsQuery(q({})));
+    });
+  });
+
+  describe('search', () => {
+    it('se recorta', () => {
+      assert.equal(validateListElementsQuery(q({ search: '  srv web  ' })).search, 'srv web');
+    });
+
+    it('conserva caracteres especiales y acentos tal cual (se tratan literalmente en la consulta)', () => {
+      const raw = ".*(a+)+$ %_'\" Ñandú";
+      assert.equal(validateListElementsQuery(q({ search: raw })).search, raw);
+    });
+
+    it('admite 100 caracteres tras el recorte y rechaza 101', () => {
+      assert.equal(validateListElementsQuery(q({ search: ` ${'a'.repeat(100)} ` })).search.length, 100);
+      assertInvalid(() => validateListElementsQuery(q({ search: 'a'.repeat(101) })), /search no puede superar 100 caracteres/);
+    });
+
+    it('cuenta caracteres Unicode, no unidades UTF-16', () => {
+      const emoji = '😀'.repeat(100); // 200 unidades UTF-16, 100 caracteres
+      assert.equal(validateListElementsQuery(q({ search: emoji })).search, emoji);
+    });
+  });
+
+  describe('page y limit estrictos', () => {
+    for (const value of ['0', '-1', '1.5', '1e2', '+2', '01', 'abc', '2 ', '0x10', '9007199254740993']) {
+      it(`rechaza page=${JSON.stringify(value)}`, () => {
+        assertInvalid(() => validateListElementsQuery(q({ page: value })), /page debe ser un entero positivo/);
+      });
+    }
+
+    for (const value of ['0', '-5', '10.0', '1e1', 'veinte']) {
+      it(`rechaza limit=${JSON.stringify(value)}`, () => {
+        assertInvalid(() => validateListElementsQuery(q({ limit: value })), /limit debe ser un entero positivo/);
+      });
+    }
+
+    it('limit admite 100 y rechaza 101', () => {
+      assert.equal(validateListElementsQuery(q({ limit: '100' })).limit, 100);
+      assertInvalid(() => validateListElementsQuery(q({ limit: '101' })), /limit no puede ser mayor que 100/);
+    });
+
+    it('rechaza una página cuyo desplazamiento no es un entero seguro', () => {
+      assertInvalid(
+        () => validateListElementsQuery(q({ page: String(Number.MAX_SAFE_INTEGER), limit: '100' })),
+        /page es demasiado grande/,
+      );
+    });
+  });
+
+  describe('catálogos exactos', () => {
+    for (const [name, value, fragment] of [
+      ['kind', 'printer', /kind debe ser uno de/],
+      ['kind', 'SERVER', /kind debe ser uno de/],
+      ['kind', ' server ', /kind debe ser uno de/],
+      ['status', 'deleted', /status debe ser uno de: active, inactive/],
+      ['status', 'Active', /status debe ser uno de/],
+      ['sortBy', 'id', /sortBy debe ser uno de: name, kind, status, createdAt, updatedAt/],
+      ['sortBy', 'createdat', /sortBy debe ser uno de/],
+      ['sortOrder', 'DESC', /sortOrder debe ser uno de: asc, desc/],
+      ['sortOrder', 'descending', /sortOrder debe ser uno de/],
+    ]) {
+      it(`rechaza ${name}=${JSON.stringify(value)}`, () => {
+        assertInvalid(() => validateListElementsQuery(q({ [name]: value })), fragment);
+      });
+    }
+  });
+
+  it('rechaza parámetros desconocidos, incluso vacíos', () => {
+    assertInvalid(() => validateListElementsQuery(q({ foo: '1' })), /parámetros no reconocidos: foo/);
+    assertInvalid(() => validateListElementsQuery(q({ offset: '' })), /parámetros no reconocidos: offset/);
+    assertInvalid(() => validateListElementsQuery(q({ 'x[y]': '1' })), /parámetros no reconocidos: x\[y\]/);
+  });
+
+  it('rechaza parámetros repetidos (arrays)', () => {
+    assertInvalid(() => validateListElementsQuery(q({ kind: ['server', 'router'] })), /kind no puede repetirse/);
+    assertInvalid(() => validateListElementsQuery(q({ page: ['1', '2'] })), /page no puede repetirse/);
+  });
+
+  it('informa todos los problemas en un solo mensaje', () => {
+    assertInvalid(
+      () => validateListElementsQuery(q({ foo: '1', page: '0', status: 'x' })),
+      /parámetros no reconocidos: foo.*page debe ser un entero positivo.*status debe ser uno de/,
+    );
+  });
 });

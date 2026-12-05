@@ -4,7 +4,11 @@ import { NotFoundError } from '../errors/http-errors.js';
 import { withSession } from '../infrastructure/neo4j-session.js';
 import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS } from '../infrastructure/write-queue.js';
 import * as elementRepository from '../repositories/element.repository.js';
-import { validateCreateElementInput, validateElementId } from '../validation/element.validation.js';
+import {
+  validateCreateElementInput,
+  validateElementId,
+  validateListElementsQuery,
+} from '../validation/element.validation.js';
 
 /**
  * Operaciones de negocio de Element.
@@ -64,5 +68,43 @@ export function createElementService({ openSession, writeQueue, repository = ele
     return element;
   }
 
-  return Object.freeze({ createElement, getElementById });
+  /**
+   * Lista elementos con filtros, orden y paginación. Es una lectura: no pasa por la cola.
+   * El conteo y la página se leen en la misma transacción de lectura (executeRead).
+   * Si la página empieza después del último elemento, no se consulta: data vacía y total real.
+   */
+  async function listElements(rawQuery) {
+    const criteria = validateListElementsQuery(rawQuery);
+    const { page, limit, skip, kind, status, search, sortBy, sortOrder } = criteria;
+    const filters = { kind, status, search };
+
+    const { total, items } = await withSession(
+      openSession,
+      (session) => session.executeRead(async (tx) => {
+        const count = await repository.countElements(tx, filters);
+        const rows = skip < count
+          ? await repository.listElements(tx, { ...filters, sortBy, sortOrder, skip, limit })
+          : [];
+        return { total: count, items: rows };
+      }),
+      { tag: LOG_TAG },
+    );
+
+    return { items, pagination: buildPagination({ page, limit, total }) };
+  }
+
+  return Object.freeze({ createElement, getElementById, listElements });
+}
+
+/** Metadatos de paginación. Una página fuera de rango no es un error. */
+export function buildPagination({ page, limit, total }) {
+  const totalPages = Math.ceil(total / limit);
+  return {
+    page,
+    limit,
+    total,
+    totalPages,
+    hasNextPage: page < totalPages,
+    hasPreviousPage: page > 1,
+  };
 }

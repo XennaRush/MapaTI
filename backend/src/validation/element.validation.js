@@ -11,6 +11,31 @@ export const ELEMENT_KINDS = Object.freeze([
   'service', 'firewall', 'access_point', 'storage', 'other',
 ]);
 
+/** Valores permitidos de `status` (3.1). */
+export const ELEMENT_STATUSES = Object.freeze(['active', 'inactive']);
+
+/** Campos por los que se puede ordenar el listado y su sentido predeterminado. */
+export const ELEMENT_SORT_DEFAULT_ORDER = Object.freeze({
+  name: 'asc',
+  kind: 'asc',
+  status: 'asc',
+  createdAt: 'desc',
+  updatedAt: 'desc',
+});
+export const ELEMENT_SORT_FIELDS = Object.freeze(Object.keys(ELEMENT_SORT_DEFAULT_ORDER));
+export const SORT_ORDERS = Object.freeze(['asc', 'desc']);
+
+/** Valores predeterminados y límites del listado. */
+export const LIST_DEFAULTS = Object.freeze({ page: 1, limit: 20, sortBy: 'createdAt' });
+export const LIST_MAX_LIMIT = 100;
+export const SEARCH_MAX_LENGTH = 100;
+
+/** Parámetros de consulta admitidos por GET /api/elements. */
+const LIST_PARAMS = new Set(['page', 'limit', 'kind', 'status', 'search', 'sortBy', 'sortOrder']);
+
+/** Entero positivo en notación decimal estricta: sin signo, ceros iniciales, decimales ni exponentes. */
+const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/;
+
 /** Propiedades que el cliente puede enviar al crear un elemento. */
 const CREATE_FIELDS = new Set(['name', 'kind', 'description', 'location']);
 
@@ -82,6 +107,96 @@ export function validateCreateElementInput(body) {
     throw new ValidationError(`Datos del elemento no válidos: ${problems.join('; ')}.`);
   }
   return { name, kind, optional };
+}
+
+/**
+ * Valida y normaliza los parámetros de consulta de GET /api/elements.
+ *
+ * Reglas:
+ * - Parámetros desconocidos: 400.
+ * - Parámetros repetidos (llegan como array): 400.
+ * - Valores vacíos o en blanco: se tratan como ausentes y se aplica el predeterminado.
+ * - page y limit: enteros positivos estrictos; limit <= 100.
+ * - kind, status, sortBy y sortOrder: valor exacto de su catálogo (minúsculas, sin recortar).
+ * - search: se recorta; como máximo 100 caracteres (puntos de código Unicode).
+ * - sortOrder ausente: el predeterminado del campo de orden.
+ *
+ * @returns {{ page: number, limit: number, skip: number, kind: string|null, status: string|null,
+ *             search: string|null, sortBy: string, sortOrder: 'asc'|'desc' }}
+ * @throws {ValidationError}
+ */
+export function validateListElementsQuery(query = {}) {
+  if (!isPlainObject(query)) {
+    throw new ValidationError('Los parámetros de consulta no son válidos.');
+  }
+
+  const problems = [];
+  const keys = Object.keys(query);
+
+  const unknown = keys.filter((k) => !LIST_PARAMS.has(k));
+  if (unknown.length > 0) {
+    problems.push(`parámetros no reconocidos: ${unknown.join(', ')}`);
+  }
+
+  // Valor de un parámetro admitido: undefined si está ausente o en blanco.
+  const read = (name) => {
+    const value = query[name];
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string') {
+      problems.push(`${name} no puede repetirse`);
+      return undefined;
+    }
+    return value.trim() === '' ? undefined : value;
+  };
+
+  const readPositiveInteger = (name, fallback) => {
+    const value = read(name);
+    if (value === undefined) return fallback;
+    if (!POSITIVE_INTEGER_PATTERN.test(value) || !Number.isSafeInteger(Number(value))) {
+      problems.push(`${name} debe ser un entero positivo`);
+      return fallback;
+    }
+    return Number(value);
+  };
+
+  const readEnum = (name, allowed) => {
+    const value = read(name);
+    if (value === undefined) return null;
+    if (!allowed.includes(value)) {
+      problems.push(`${name} debe ser uno de: ${allowed.join(', ')}`);
+      return null;
+    }
+    return value;
+  };
+
+  const page = readPositiveInteger('page', LIST_DEFAULTS.page);
+  const limit = readPositiveInteger('limit', LIST_DEFAULTS.limit);
+  if (limit > LIST_MAX_LIMIT) {
+    problems.push(`limit no puede ser mayor que ${LIST_MAX_LIMIT}`);
+  }
+
+  const kind = readEnum('kind', ELEMENT_KINDS);
+  const status = readEnum('status', ELEMENT_STATUSES);
+  const sortBy = readEnum('sortBy', ELEMENT_SORT_FIELDS) ?? LIST_DEFAULTS.sortBy;
+  const sortOrder = readEnum('sortOrder', SORT_ORDERS) ?? ELEMENT_SORT_DEFAULT_ORDER[sortBy];
+
+  let search = read('search') ?? null;
+  if (search !== null) {
+    search = search.trim();
+    if ([...search].length > SEARCH_MAX_LENGTH) {
+      problems.push(`search no puede superar ${SEARCH_MAX_LENGTH} caracteres`);
+    }
+  }
+
+  const skip = (page - 1) * limit;
+  if (problems.length === 0 && !Number.isSafeInteger(skip)) {
+    problems.push('page es demasiado grande');
+  }
+
+  if (problems.length > 0) {
+    throw new ValidationError(`Parámetros de consulta no válidos: ${problems.join('; ')}.`);
+  }
+  return { page, limit, skip, kind, status, search, sortBy, sortOrder };
 }
 
 /**
