@@ -1,4 +1,10 @@
-import { useCreateConnection, useCreateDependency, useDeleteConnection, useDeleteDependency } from './useRelationships.js';
+import {
+  relationshipKeys,
+  useCreateConnection,
+  useCreateDependency,
+  useDeleteConnection,
+  useDeleteDependency,
+} from './useRelationships.js';
 
 /**
  * Textos y operaciones de cada tipo de relación. DEPENDS_ON y CONNECTED_TO
@@ -12,6 +18,9 @@ export const DEPENDENCY = Object.freeze({
   icon: 'arrowRight',
   useCreate: useCreateDependency,
   useDelete: useDeleteDependency,
+  /** Listado del elemento actual que contiene las filas de esta sección. */
+  listKey: relationshipKeys.dependencies,
+  listItems: (data) => data?.dependsOn,
   /** El actual es siempre el dependiente; el otro, el requerido. */
   vars: (current, other) => ({ dependentId: current.id, requiredId: other.id }),
   symbolLabel: 'depende de',
@@ -53,6 +62,8 @@ export const CONNECTION = Object.freeze({
   icon: 'arrowsLeftRight',
   useCreate: useCreateConnection,
   useDelete: useDeleteConnection,
+  listKey: relationshipKeys.connections,
+  listItems: (data) => data?.connections,
   vars: (current, other) => ({ elementId: current.id, otherId: other.id }),
   symbolLabel: 'conectado con',
   relatedLabel: 'Ya conectado',

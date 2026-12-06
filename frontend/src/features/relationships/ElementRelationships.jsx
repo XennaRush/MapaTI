@@ -104,11 +104,12 @@ function ConnectionsSection({ element, locked, canCreate, fromSearch }) {
 function RelationshipSection({ config, element, query, items, locked, canCreate, fromSearch, title, description, emptyText, loadErrorTitle, children }) {
   const headingId = useId();
   const headingRef = useRef(null);
-  const manager = useRelationshipManager(config, element);
+  const sectionRef = useRef(null);
+  const manager = useRelationshipManager(config, element, { headingRef, sectionRef });
   const relatedIds = new Set((items ?? []).map((n) => n.id));
 
   return (
-    <section className={styles.section} aria-labelledby={headingId} aria-busy={query.isFetching}>
+    <section ref={sectionRef} className={styles.section} aria-labelledby={headingId} aria-busy={query.isFetching}>
       <div className={styles.sectionHeader}>
         {/* tabIndex -1: destino del foco tras eliminar una fila; no entra en el orden de Tab. */}
         <h3 id={headingId} ref={headingRef} tabIndex={-1} className={styles.sectionTitle}>
@@ -162,6 +163,7 @@ function RelationshipSection({ config, element, query, items, locked, canCreate,
                   type="button"
                   className={`${common.button} ${common.buttonSmall}`}
                   onClick={() => manager.startRemove(n)}
+                  data-relationship-id={n.id}
                   disabled={locked || manager.busy}
                   aria-label={config.remove.action(n)}
                 >

@@ -16,8 +16,14 @@ const NAS = element({ id: '33333333-3333-4333-8333-333333333333', name: 'NAS-01'
 const SW = element({ id: '44444444-4444-4444-8444-444444444444', name: 'SW-CORE', kind: 'switch', status: 'inactive' });
 const CACHE = element({ id: '55555555-5555-4555-8555-555555555555', name: 'Cache Redis', kind: 'service' });
 
-function setup(path, { routes = {}, state, dependencies = [[PORTAL.id, DB.id], [DB.id, NAS.id]], connections = [[PORTAL.id, SW.id]] } = {}) {
-  const backend = createElementsBackend([PORTAL, DB, NAS, SW, CACHE], { dependencies, connections });
+const defaultGraph = () => ({ dependencies: [[PORTAL.id, DB.id], [DB.id, NAS.id]], connections: [[PORTAL.id, SW.id]] });
+const createGraphBackend = (graph = {}) => createElementsBackend([PORTAL, DB, NAS, SW, CACHE], { ...defaultGraph(), ...graph });
+
+function setup(path, { routes = {}, state, dependencies, connections, backend: given } = {}) {
+  const graph = {};
+  if (dependencies) graph.dependencies = dependencies;
+  if (connections) graph.connections = connections;
+  const backend = given ?? createGraphBackend(graph);
   const user = userEvent.setup();
   const app = renderApp(path, { routes: { '*': backend.handler, ...routes }, state });
   const requests = (method, pathname) => app.fetchMock.requests().filter((r) => r.method === method && (!pathname || r.url.pathname === pathname));
@@ -555,5 +561,93 @@ describe('Foco tras eliminar una relación', () => {
     await within(connRegion()).findByText('No se pudo eliminar la conexión.');
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+});
+
+describe('Foco tras una eliminación ambigua', () => {
+  const connHeading = () => screen.getByRole('heading', { level: 3, name: /^Elementos conectados/ });
+  const deletePath = `DELETE ${connPath(PORTAL.id)}/${SW.id}`;
+
+  /**
+   * Baja sin respuesta. `applied`: el backend la aplicó antes de perderse la
+   * respuesta. `gate`: retiene las relecturas del listado de conexiones.
+   */
+  async function ambiguousDelete({ applied, gate }) {
+    const backendRef = createGraphBackend();
+    let reads = 0;
+    const ctx = await openDetail(`/elements/${PORTAL.id}`, {
+      backend: backendRef,
+      routes: {
+        [deletePath]: (url, init) => {
+          if (applied) backendRef.handler(url, init);
+          throw new TypeError('Failed to fetch');
+        },
+        [connPath(PORTAL.id)]: async (url, init) => {
+          reads += 1;
+          if (gate && reads > 1) await gate.promise;
+          return backendRef.handler(url, init);
+        },
+      },
+    });
+    const button = within(connRegion()).getByRole('button', { name: 'Eliminar la conexión con «SW-CORE»' });
+    await ctx.user.click(button);
+    await ctx.user.click(screen.getByRole('button', { name: 'Eliminar conexión' }));
+    const alert = await within(connRegion()).findByRole('alert');
+    return { ...ctx, button, alert };
+  }
+
+  const expectUnconfirmed = (alert) => {
+    expect(alert).toHaveTextContent('No se pudo confirmar si la conexión se eliminó.');
+    expect(alert).toHaveTextContent('puede no reflejar todavía esta operación');
+    expect(alert).not.toHaveTextContent('Se eliminó la conexión');
+  };
+
+  it('relación ausente tras la relectura: foco al encabezado; el resultado sigue sin confirmar y sin reintento', async () => {
+    const { alert, requests } = await ambiguousDelete({ applied: true });
+    expect(await within(connRegion()).findByText('No tiene conexiones.')).toBeInTheDocument();
+    await waitFor(() => expect(connHeading()).toHaveFocus());
+    expectUnconfirmed(within(connRegion()).getByRole('alert'));
+    expect(alert).toBeInTheDocument();
+    expect(requests('DELETE')).toHaveLength(1);
+  });
+
+  it('espera a que termine la relectura antes de mover el foco', async () => {
+    const gate = deferred();
+    const { button, requests } = await ambiguousDelete({ applied: true, gate });
+    // Relectura en curso: el foco sigue en el botón de la fila, que todavía existe.
+    await waitFor(() => expect(requests('GET', connPath(PORTAL.id)).length).toBe(2));
+    expect(button).toHaveFocus();
+    gate.resolve();
+    expect(await within(connRegion()).findByText('No tiene conexiones.')).toBeInTheDocument();
+    await waitFor(() => expect(connHeading()).toHaveFocus());
+    expect(requests('DELETE')).toHaveLength(1);
+  });
+
+  it('relación presente tras la relectura: el foco se conserva en el botón', async () => {
+    const { button, alert, requests } = await ambiguousDelete({ applied: false });
+    await waitFor(() => expect(requests('GET', connPath(PORTAL.id)).length).toBe(2));
+    await waitFor(() => expect(connRegion()).toHaveAttribute('aria-busy', 'false'));
+    expect(within(connRegion()).getByRole('link', { name: 'SW-CORE' })).toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(connHeading()).not.toHaveFocus();
+    expectUnconfirmed(alert);
+    expect(requests('DELETE')).toHaveLength(1);
+  });
+
+  it('si el usuario mueve el foco durante la relectura, no se lo quita', async () => {
+    const gate = deferred();
+    const { user, button, requests } = await ambiguousDelete({ applied: true, gate });
+    await waitFor(() => expect(requests('GET', connPath(PORTAL.id)).length).toBe(2));
+    expect(button).toHaveFocus();
+    const other = within(depsRegion()).getByRole('button', { name: 'Agregar dependencia' });
+    other.focus();
+    await user.keyboard('{Shift}'); // interacción del usuario sin efectos
+    gate.resolve();
+    expect(await within(connRegion()).findByText('No tiene conexiones.')).toBeInTheDocument();
+    await waitFor(() => expect(connRegion()).toHaveAttribute('aria-busy', 'false'));
+    expect(other).toHaveFocus();
+    expect(connHeading()).not.toHaveFocus();
+    expectUnconfirmed(within(connRegion()).getByRole('alert'));
+    expect(requests('DELETE')).toHaveLength(1);
   });
 });
