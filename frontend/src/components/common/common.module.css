@@ -200,3 +200,128 @@
   text-align: center;
   color: var(--color-text);
 }
+
+.buttonDanger {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: #fff;
+}
+
+.buttonDanger:hover:not(:disabled) {
+  background: #a33522;
+  border-color: #a33522;
+}
+
+.buttonSmall {
+  height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
+/* ---------- Avisos */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid transparent;
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+.noticeContent {
+  flex: 1;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.noticeTitle {
+  font-weight: 600;
+}
+
+.noticeDetails {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.noticeSuccess {
+  background: var(--color-success-soft);
+  border-color: var(--color-success);
+  color: #14603a;
+}
+
+.noticeWarning {
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning);
+  color: #7a4705;
+}
+
+.noticeDanger {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger);
+  color: #8f2e1f;
+}
+
+.noticeInfo {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  color: var(--color-accent-strong);
+}
+
+.noticeDismiss {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.noticeDismiss:hover {
+  background: rgba(13, 27, 42, 0.08);
+}
+
+/* ---------- Diálogo de confirmación */
+.dialogBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgba(10, 22, 34, 0.45);
+}
+
+.dialog {
+  width: min(460px, 100%);
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 32px rgba(10, 22, 34, 0.25);
+  padding: var(--space-5);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.dialogTitle {
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.dialogBody {
+  color: var(--color-text-muted);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  flex-wrap: wrap;
+}

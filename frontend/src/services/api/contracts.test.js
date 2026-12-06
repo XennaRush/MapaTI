@@ -8,6 +8,7 @@ describe('contratos de Element frente al backend', () => {
   it('catálogos, orden, predeterminados y límites coinciden con backend/src/validation/element.validation.js', () => {
     expect(contracts.ELEMENT_KINDS).toEqual(backend.ELEMENT_KINDS);
     expect(contracts.ELEMENT_STATUSES).toEqual(backend.ELEMENT_STATUSES);
+    expect(contracts.ELEMENT_EDITABLE_FIELDS).toEqual(backend.ELEMENT_EDITABLE_FIELDS);
     expect(contracts.ELEMENT_SORT_DEFAULT_ORDER).toEqual(backend.ELEMENT_SORT_DEFAULT_ORDER);
     expect(contracts.ELEMENT_SORT_FIELDS).toEqual(backend.ELEMENT_SORT_FIELDS);
     expect(contracts.SORT_ORDERS).toEqual(backend.SORT_ORDERS);

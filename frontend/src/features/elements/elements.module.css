@@ -245,3 +245,68 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- Gestión: acciones, avisos y formularios */
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.pageNotice {
+  margin-bottom: var(--space-4);
+}
+
+.rowActions {
+  display: flex;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.detailMain {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.detailHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.detailActions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.editArea {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+.editNote {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.formCard {
+  padding: var(--space-5);
+  max-width: 880px;
+}
+
+.created {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.createdActions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}

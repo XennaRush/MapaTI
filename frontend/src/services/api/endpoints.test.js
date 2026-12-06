@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { element, jsonResponse, listBody } from '../../test/utils.jsx';
 import { createApiClient } from './client.js';
-import { getElement, listElements } from './elements.js';
+import { changeElementStatus, createElement, getElement, listElements, updateElement } from './elements.js';
 import { getBackendHealth, getNeo4jHealth } from './health.js';
 
 const client = (handler) => createApiClient({ baseUrl: 'http://api.test', fetchImpl: vi.fn(handler) });
@@ -42,6 +42,63 @@ describe('getElement', () => {
   it('404 se propaga como ApiError', async () => {
     await expect(getElement(client(async () => jsonResponse(404, { status: 'error', message: 'Elemento no encontrado.' })), 'x'))
       .rejects.toMatchObject({ status: 404, message: 'Elemento no encontrado.' });
+  });
+});
+
+describe('escrituras de Element', () => {
+  const capture = (status, body) => {
+    const fetchImpl = vi.fn(async () => jsonResponse(status, body));
+    return { fetchImpl, c: createApiClient({ baseUrl: 'http://api.test', fetchImpl }) };
+  };
+
+  it('createElement: POST /api/elements con JSON y devuelve data del 201', async () => {
+    const { fetchImpl, c } = capture(201, { status: 'ok', data: element() });
+    const created = await createElement(c, { name: 'SRV-WEB-01', kind: 'server' });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(new URL(url).pathname).toBe('/api/elements');
+    expect(init.method).toBe('POST');
+    expect(init.headers['Content-Type']).toBe('application/json');
+    expect(JSON.parse(init.body)).toEqual({ name: 'SRV-WEB-01', kind: 'server' });
+    expect(created.id).toBe(element().id);
+  });
+
+  it('updateElement: PATCH /api/elements/:id con solo los cambios (null incluido)', async () => {
+    const { fetchImpl, c } = capture(200, { status: 'ok', data: element({ name: 'B' }) });
+    await updateElement(c, 'abc', { name: 'B', location: null });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(new URL(url).pathname).toBe('/api/elements/abc');
+    expect(init.method).toBe('PATCH');
+    expect(init.body).toBe('{"name":"B","location":null}');
+  });
+
+  it('changeElementStatus: POST sin cuerpo ni Content-Type (el backend solo admite ninguno o {})', async () => {
+    const warnings = [{ code: 'PENDING_INCIDENTS', count: 2, message: 'El elemento tiene 2 incidentes…' }];
+    const { fetchImpl, c } = capture(200, { status: 'ok', data: element({ status: 'inactive' }), warnings });
+    const result = await changeElementStatus(c, 'abc', 'deactivate');
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(new URL(url).pathname).toBe('/api/elements/abc/deactivate');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+    expect(init.headers['Content-Type']).toBeUndefined();
+    expect(result).toEqual({ element: element({ status: 'inactive' }), warnings });
+  });
+
+  it('changeElementStatus: reactivate y acción desconocida', async () => {
+    const { fetchImpl, c } = capture(200, { status: 'ok', data: element(), warnings: [] });
+    await changeElementStatus(c, 'abc', 'reactivate');
+    expect(new URL(fetchImpl.mock.calls[0][0]).pathname).toBe('/api/elements/abc/reactivate');
+    await expect(changeElementStatus(c, 'abc', 'delete')).rejects.toThrow(TypeError);
+  });
+
+  it('respuestas 2xx sin la forma documentada: error de formato', async () => {
+    await expect(createElement(capture(201, { status: 'ok' }).c, {})).rejects.toMatchObject({ kind: 'parse' });
+    await expect(changeElementStatus(capture(200, { status: 'ok', data: element() }).c, 'a', 'deactivate')).rejects.toMatchObject({ kind: 'parse' });
+    await expect(changeElementStatus(capture(200, { status: 'ok', data: element(), warnings: [{ code: 1 }] }).c, 'a', 'deactivate')).rejects.toMatchObject({ kind: 'parse' });
+  });
+
+  it('409 del backend: ApiError con su mensaje', async () => {
+    await expect(changeElementStatus(capture(409, { status: 'error', message: 'El elemento ya está inactivo.' }).c, 'a', 'deactivate'))
+      .rejects.toMatchObject({ status: 409, message: 'El elemento ya está inactivo.' });
   });
 });
 

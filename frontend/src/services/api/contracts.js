@@ -13,6 +13,9 @@ export const ELEMENT_KINDS = Object.freeze([
 
 export const ELEMENT_STATUSES = Object.freeze(['active', 'inactive']);
 
+/** Propiedades que el usuario puede asignar al crear o editar (backend: ELEMENT_EDITABLE_FIELDS, modelo 6.12). */
+export const ELEMENT_EDITABLE_FIELDS = Object.freeze(['name', 'kind', 'description', 'location']);
+
 /** Campos de orden de GET /api/elements y su sentido predeterminado en el backend. */
 export const ELEMENT_SORT_DEFAULT_ORDER = Object.freeze({
   name: 'asc',

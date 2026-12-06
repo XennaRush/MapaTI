@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) tiene su base: panel de estado y explorador de elementos de solo lectura; el resto de módulos aún no tiene interfaz.
+> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado y la gestión de elementos (inventario, registro, edición, desactivación y reactivación); el resto de módulos aún no tiene interfaz.
 
 ## Descripción general
 
@@ -52,7 +52,7 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 |---|---|
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | En desarrollo (detalle abajo) |
-| Frontend (React + Vite) | En desarrollo: base y explorador de elementos (detalle abajo) |
+| Frontend (React + Vite) | En desarrollo: panel y gestión de elementos (detalle abajo) |
 | Análisis de impacto | Implementado (backend) |
 
 Implementado en el backend:
@@ -71,10 +71,18 @@ Implementado en el frontend (`frontend/`):
 - Base de la aplicación: React 19 + Vite, React Router, TanStack Query, CSS Modules. JavaScript, sin TypeScript.
 - Cliente HTTP centralizado (`VITE_API_BASE_URL`) con errores uniformes, sin exponer detalles internos.
 - **Panel**: estado real del backend (`GET /api/health`) y de Neo4j (`GET /api/health/neo4j`).
-- **Explorador de elementos**: listado con búsqueda por nombre, filtros por tipo y estado, orden y paginación (`GET /api/elements`), y detalle de solo lectura (`GET /api/elements/:id`).
+- **Gestión de elementos**:
+  - inventario con búsqueda por nombre, filtros por tipo y estado, orden y paginación (`GET /api/elements`);
+  - registro (`POST /api/elements`);
+  - detalle con modo edición (`GET` y `PATCH /api/elements/:id`);
+  - desactivación con confirmación y reactivación (`POST /api/elements/:id/deactivate` y `/reactivate`).
+
+  Los formularios validan antes de enviar, muestran los errores del backend sin perder lo escrito, evitan envíos duplicados y avisan de los cambios sin guardar. No hay eliminación física.
+
+  Las escrituras tienen un tiempo máximo de 60 s y nunca se reintentan solas. Si una no recibe respuesta, la interfaz indica que pudo aplicarse y vuelve a consultar el estado, sin darlo por definitivo. Detalles en `docs/arquitectura/frontend.md`.
 - Pruebas automatizadas (`npm test` en `frontend/`).
 
-Pendiente en el frontend: interfaz de Relaciones, Análisis de impacto, Incidentes y Técnicos (aparecen en la navegación como «En desarrollo»), y operaciones de escritura sobre elementos.
+Pendiente en el frontend: interfaz de Relaciones, Análisis de impacto, Incidentes y Técnicos. Aparecen en la navegación como «En desarrollo» y no son pantallas funcionales.
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 

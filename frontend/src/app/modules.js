@@ -18,7 +18,7 @@ export const MODULES = Object.freeze([
     label: 'Elementos',
     icon: 'elements',
     available: true,
-    summary: 'Consulta de los elementos de infraestructura: búsqueda, filtros, orden y paginación.',
+    summary: 'Inventario de la infraestructura: registro, consulta, edición, desactivación y reactivación de elementos.',
   },
   {
     key: 'relationships',
