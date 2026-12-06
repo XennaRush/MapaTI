@@ -12,6 +12,7 @@ No existe eliminación física de elementos (6.14): la baja es lógica, mediante
 | Middleware | `backend/src/middleware/empty-body.js` | Rechazar cuerpos no JSON con contenido en `deactivate` y `reactivate`. |
 | Servicio | `backend/src/services/element.service.js` | Validar, usar la cola global para escribir (`runWrite`), abrir y cerrar sesiones (`withSession`), decidir las transiciones de estado, construir las advertencias y calcular la paginación. |
 | Validación | `backend/src/validation/element.validation.js` | Reglas locales de la petición (funciones puras). |
+| Parámetros de listados | `backend/src/validation/list-query.js` | Reglas comunes de `page`, `limit`, enumerados, `search` y parámetros repetidos; compartido con `GET /api/incidents` y `GET /api/technicians`. |
 | Repositorio | `backend/src/repositories/element.repository.js` | Cypher parametrizado y conversión del nodo a JSON. |
 | Errores | `backend/src/errors/http-errors.js` | `ValidationError` (400), `NotFoundError` (404) y `ConflictError` (409), atendidos por el middleware centralizado. |
 

@@ -1,4 +1,5 @@
 import { ValidationError } from '../errors/http-errors.js';
+import { checkSkip, createQueryReader, readPagination } from './list-query.js';
 
 /**
  * Validación local de las peticiones sobre Element (modelo v0.3, secciones 3, 3.1, 6.8 y 6.12).
@@ -33,9 +34,6 @@ export const SEARCH_MAX_LENGTH = 100;
 /** Parámetros de consulta admitidos por GET /api/elements. */
 const LIST_PARAMS = new Set(['page', 'limit', 'kind', 'status', 'search', 'sortBy', 'sortOrder']);
 
-/** Entero positivo en notación decimal estricta: sin signo, ceros iniciales, decimales ni exponentes. */
-const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/;
-
 /** Propiedades que el usuario puede asignar, al crear o al editar (6.12). */
 export const ELEMENT_EDITABLE_FIELDS = Object.freeze(['name', 'kind', 'description', 'location']);
 const CREATE_FIELDS = new Set(ELEMENT_EDITABLE_FIELDS);
@@ -51,6 +49,11 @@ export const EMPTY_BODY_MESSAGE = 'Esta operación no admite datos en el cuerpo 
 
 /** UUID canónico 8-4-4-4-12 en hexadecimal (cualquier versión). */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** ¿Es un UUID 8-4-4-4-12 (sin distinguir mayúsculas)? Compartido con validation/incident.validation.js. */
+export function isUuid(value) {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
 
 /** Objeto JSON (no null ni array). Compartido con validation/relationship.validation.js. */
 export function isPlainObject(value) {
@@ -244,60 +247,20 @@ export function validateListElementsQuery(query = {}) {
     problems.push(`parámetros no reconocidos: ${unknown.join(', ')}`);
   }
 
-  // Valor de un parámetro admitido: undefined si está ausente o en blanco.
-  const read = (name) => {
-    const value = query[name];
-    if (value === undefined) return undefined;
-    if (typeof value !== 'string') {
-      problems.push(`${name} no puede repetirse`);
-      return undefined;
-    }
-    return value.trim() === '' ? undefined : value;
-  };
+  const reader = createQueryReader(query, problems);
+  const { page, limit, skip } = readPagination(reader, problems, {
+    defaultPage: LIST_DEFAULTS.page,
+    defaultLimit: LIST_DEFAULTS.limit,
+    maxLimit: LIST_MAX_LIMIT,
+  });
 
-  const readPositiveInteger = (name, fallback) => {
-    const value = read(name);
-    if (value === undefined) return fallback;
-    if (!POSITIVE_INTEGER_PATTERN.test(value) || !Number.isSafeInteger(Number(value))) {
-      problems.push(`${name} debe ser un entero positivo`);
-      return fallback;
-    }
-    return Number(value);
-  };
+  const kind = reader.readEnum('kind', ELEMENT_KINDS);
+  const status = reader.readEnum('status', ELEMENT_STATUSES);
+  const sortBy = reader.readEnum('sortBy', ELEMENT_SORT_FIELDS) ?? LIST_DEFAULTS.sortBy;
+  const sortOrder = reader.readEnum('sortOrder', SORT_ORDERS) ?? ELEMENT_SORT_DEFAULT_ORDER[sortBy];
+  const search = reader.readSearch('search', SEARCH_MAX_LENGTH);
 
-  const readEnum = (name, allowed) => {
-    const value = read(name);
-    if (value === undefined) return null;
-    if (!allowed.includes(value)) {
-      problems.push(`${name} debe ser uno de: ${allowed.join(', ')}`);
-      return null;
-    }
-    return value;
-  };
-
-  const page = readPositiveInteger('page', LIST_DEFAULTS.page);
-  const limit = readPositiveInteger('limit', LIST_DEFAULTS.limit);
-  if (limit > LIST_MAX_LIMIT) {
-    problems.push(`limit no puede ser mayor que ${LIST_MAX_LIMIT}`);
-  }
-
-  const kind = readEnum('kind', ELEMENT_KINDS);
-  const status = readEnum('status', ELEMENT_STATUSES);
-  const sortBy = readEnum('sortBy', ELEMENT_SORT_FIELDS) ?? LIST_DEFAULTS.sortBy;
-  const sortOrder = readEnum('sortOrder', SORT_ORDERS) ?? ELEMENT_SORT_DEFAULT_ORDER[sortBy];
-
-  let search = read('search') ?? null;
-  if (search !== null) {
-    search = search.trim();
-    if ([...search].length > SEARCH_MAX_LENGTH) {
-      problems.push(`search no puede superar ${SEARCH_MAX_LENGTH} caracteres`);
-    }
-  }
-
-  const skip = (page - 1) * limit;
-  if (problems.length === 0 && !Number.isSafeInteger(skip)) {
-    problems.push('page es demasiado grande');
-  }
+  checkSkip(skip, problems);
 
   if (problems.length > 0) {
     throw new ValidationError(`Parámetros de consulta no válidos: ${problems.join('; ')}.`);
@@ -310,7 +273,7 @@ export function validateListElementsQuery(query = {}) {
  * @throws {ValidationError}
  */
 export function validateElementId(id) {
-  if (typeof id !== 'string' || !UUID_PATTERN.test(id)) {
+  if (!isUuid(id)) {
     throw new ValidationError('El identificador del elemento no es un UUID válido.');
   }
   return id.toLowerCase();

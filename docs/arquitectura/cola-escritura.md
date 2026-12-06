@@ -58,7 +58,7 @@ Ambas heredan de `WriteQueueError`, así que un controlador puede distinguirlas 
 
 ## Uso desde un servicio
 
-Los servicios no repiten este patrón: usan el helper común `createRunWrite({ openSession, writeQueue, tag })` de `backend/src/infrastructure/run-write.js`, que devuelve `runWrite(work)` y aplica los pasos 2 a 5 (cola → `withSession` → una transacción `executeWrite` con `timeout` → cierre y liberación). Lo usan `element.service.js` y `relationship.service.js`, con la cola global y el driver compartido que les pasa `app.js`. Si el cierre de la sesión falla, se conservan el resultado o el error de la operación y solo se registra el código del fallo.
+Los servicios no repiten este patrón: usan el helper común `createRunWrite({ openSession, writeQueue, tag })` de `backend/src/infrastructure/run-write.js`, que devuelve `runWrite(work)` y aplica los pasos 2 a 5 (cola → `withSession` → una transacción `executeWrite` con `timeout` → cierre y liberación). Lo usan `element.service.js`, `relationship.service.js`, `incident.service.js` y `technician.service.js`, con la cola global y el driver compartido que les pasa `app.js`. Si el cierre de la sesión falla, se conservan el resultado o el error de la operación y solo se registra el código del fallo.
 
 Patrón equivalente, desarrollado (referencia):
 
@@ -116,10 +116,28 @@ Escrituras de relaciones (`backend/src/services/relationship.service.js`; detall
 | `POST …/dependencies`, `POST …/connections` | Comprobación de duplicado y `MERGE` solo de la relación. | El reintento encuentra la relación. | Idempotente: una sola relación | **No** idempotente: responde **409** (duplicado) aunque la creación se aplicó. |
 | `DELETE …/dependencies/:requiredId`, `DELETE …/connections/:otherId` | `MATCH … DELETE r` y conteo de eliminadas. | El reintento no encuentra la relación. | Idempotente: relación eliminada | **No** idempotente: responde **404** aunque la eliminación se aplicó. |
 
+Escrituras de incidentes (`backend/src/services/incident.service.js`; detalle en `api-incidentes.md`):
+
+| Operación | Mecanismo | Si el intento anterior se confirmó | Estado final | Respuesta |
+|---|---|---|---|---|
+| `POST /api/incidents` | UUID generado **fuera** de la función transaccional; `MERGE (i:Incident {id: $id}) ON CREATE SET …` y `MERGE` de `OCCURRED_ON`, sin `ON MATCH SET`. | Encuentra el incidente y su relación. | Idempotente | Idempotente: **201** con el mismo incidente. |
+| `PATCH /api/incidents/:id` | `SET i += $changes, i.updatedAt = datetime()` protegido por estado. | Vuelve a aplicar los mismos valores. | Idempotente en los campos de negocio | **200** con otro `updatedAt`. |
+| `POST …/start`, `…/resolve`, `…/close` | Lectura del estado y transición protegida por el estado de origen. | La lectura encuentra el estado de destino. | Idempotente | **409** aunque la transición se aplicó. |
+| `PUT …/technician` | Lectura del técnico asignado y sustitución protegida. | El técnico ya está asignado. | Idempotente | **409** aunque la asignación se aplicó. |
+| `DELETE …/technician` | Lectura y `DELETE r` protegido por estado. | Ya no hay técnico. | Idempotente | **404** aunque la desasignación se aplicó. |
+| `DELETE /api/incidents/:id` | Lectura del estado y borrado explícito de sus relaciones y del nodo. | El incidente ya no existe. | Idempotente | **404** aunque la eliminación se aplicó. |
+
+Escrituras de técnicos (`backend/src/services/technician.service.js`; detalle en `api-tecnicos.md`):
+
+| Operación | Mecanismo | Si el intento anterior se confirmó | Estado final | Respuesta |
+|---|---|---|---|---|
+| `POST /api/technicians` | UUID generado **fuera** de la función transaccional; `MERGE (t:Technician {id: $id}) ON CREATE SET …`; la comprobación de email excluye el propio `id`. | Encuentra el técnico. | Idempotente | Idempotente: **201** con el mismo técnico. |
+| `POST …/deactivate`, `POST …/reactivate` | Lectura de `active` y escritura protegida por el valor de origen. | La lectura encuentra el valor de destino. | Idempotente | **409** aunque la operación se aplicó. |
+
 Las escrituras futuras deben documentar su comportamiento de la misma forma. Cuando un duplicado o una repetición sí causarían daño (por ejemplo, crear dos veces una entidad), deben ser idempotentes con un identificador generado fuera de la función transaccional y `MERGE … ON CREATE SET`.
 
 ## Limitaciones
 
-- La cola es **local al proceso**: garantiza la serialización solo dentro de **una instancia** del backend. Con varias instancias haría falta coordinación distribuida (fuera del alcance de la primera versión).
+- La cola es **local al proceso**: garantiza la serialización solo dentro de **una instancia** del backend. No es un mecanismo de coordinación distribuida ni un bloqueo global de Neo4j. Por eso la arquitectura operativa soportada es **una sola instancia** (ver `README.md` de esta carpeta, «Arquitectura operativa»). Con dos instancias se comprobó en AuraDB que una transición de incidente puede aplicarse dos veces y que un incidente puede quedar con dos `ASSIGNED_TO` (`api-incidentes.md`, «Concurrencia»). Soportar varias instancias exigiría coordinación distribuida, fuera del alcance de esta versión.
 - No protege frente a escrituras hechas directamente en la base de datos, fuera del backend. Para eso están las auditorías (modelo v0.3, sección 9).
 - El estado de la cola está en memoria: si el proceso se reinicia, las solicitudes en espera se pierden (sus clientes reciben un error de conexión).

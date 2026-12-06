@@ -6,16 +6,23 @@ import { getDatabaseName, getDriver } from './config/neo4j.js';
 import { writeQueue } from './infrastructure/write-queue.js';
 import healthRoutes from './routes/health.routes.js';
 import { createElementsRouter } from './routes/elements.routes.js';
+import { createElementIncidentsRouter, createIncidentsRouter } from './routes/incidents.routes.js';
 import { createRelationshipsRouter } from './routes/relationships.routes.js';
+import { createTechniciansRouter } from './routes/technicians.routes.js';
 import { createElementService } from './services/element.service.js';
+import { createIncidentService } from './services/incident.service.js';
 import { createRelationshipService } from './services/relationship.service.js';
+import { createTechnicianService } from './services/technician.service.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 
 // Servicios construidos con el driver compartido y la MISMA cola global de
-// escritura: las escrituras de elementos y de relaciones se serializan juntas.
+// escritura: las escrituras de elementos, relaciones, incidentes y técnicos se
+// serializan juntas.
 const openSession = () => getDriver().session({ database: getDatabaseName() });
 const elementService = createElementService({ openSession, writeQueue });
 const relationshipService = createRelationshipService({ openSession, writeQueue });
+const incidentService = createIncidentService({ openSession, writeQueue });
+const technicianService = createTechnicianService({ openSession, writeQueue });
 
 const app = express();
 
@@ -27,6 +34,9 @@ app.use(express.json({ limit: '100kb' }));
 app.use('/api/health', healthRoutes);
 app.use('/api/elements', createElementsRouter(elementService));
 app.use('/api/elements', createRelationshipsRouter(relationshipService));
+app.use('/api/elements', createElementIncidentsRouter(incidentService));
+app.use('/api/incidents', createIncidentsRouter(incidentService));
+app.use('/api/technicians', createTechniciansRouter(technicianService));
 
 app.use(notFoundHandler);
 app.use(errorHandler);
