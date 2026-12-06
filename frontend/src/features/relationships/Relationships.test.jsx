@@ -487,3 +487,73 @@ describe('Integración en el detalle', () => {
     expect(within(connRegion()).getByRole('link', { name: 'SW-CORE' })).toBeInTheDocument();
   });
 });
+
+describe('Foco tras eliminar una relación', () => {
+  const depsHeading = () => screen.getByRole('heading', { level: 3, name: /^Este elemento depende de/ });
+  const connHeading = () => screen.getByRole('heading', { level: 3, name: /^Elementos conectados/ });
+
+  it('los encabezados admiten foco programático sin entrar en el orden de Tab', async () => {
+    await openDetail(`/elements/${PORTAL.id}`);
+    expect(depsHeading()).toHaveAttribute('tabindex', '-1');
+    expect(connHeading()).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('cancelar: el foco vuelve al botón que abrió la confirmación', async () => {
+    const { user } = await openDetail(`/elements/${PORTAL.id}`);
+    const button = within(depsRegion()).getByRole('button', { name: 'Eliminar la dependencia de «DB-CORE»' });
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it('eliminar una dependencia (la última fila): el foco pasa al encabezado de dependencias', async () => {
+    const { user } = await openDetail(`/elements/${PORTAL.id}`);
+    await user.click(within(depsRegion()).getByRole('button', { name: 'Eliminar la dependencia de «DB-CORE»' }));
+    await user.click(screen.getByRole('button', { name: 'Eliminar dependencia' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(within(depsRegion()).getByText('No depende de ningún elemento.')).toBeInTheDocument();
+    expect(depsHeading()).toHaveFocus();
+  });
+
+  it('eliminar una conexión con otras filas: el foco pasa al encabezado de conexiones', async () => {
+    const { user } = await openDetail(`/elements/${PORTAL.id}`, { connections: [[PORTAL.id, SW.id], [PORTAL.id, CACHE.id]] });
+    await user.click(within(connRegion()).getByRole('button', { name: 'Eliminar la conexión con «SW-CORE»' }));
+    await user.click(screen.getByRole('button', { name: 'Eliminar conexión' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(within(connRegion()).queryByRole('link', { name: 'SW-CORE' })).not.toBeInTheDocument();
+    expect(within(connRegion()).getByRole('link', { name: 'Cache Redis' })).toBeInTheDocument();
+    expect(connHeading()).toHaveFocus();
+  });
+
+  it('eliminar la última conexión: el destino alternativo sigue funcionando con la lista vacía', async () => {
+    const { user } = await openDetail(`/elements/${PORTAL.id}`);
+    await user.click(within(connRegion()).getByRole('button', { name: 'Eliminar la conexión con «SW-CORE»' }));
+    await user.click(screen.getByRole('button', { name: 'Eliminar conexión' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(within(connRegion()).getByText('No tiene conexiones.')).toBeInTheDocument();
+    expect(connHeading()).toHaveFocus();
+  });
+
+  it('404 al eliminar (la relación ya no existía y la fila desaparece): el foco pasa al encabezado', async () => {
+    const { user, backend } = await openDetail(`/elements/${PORTAL.id}`);
+    backend.conns.splice(0, 1);
+    await user.click(within(connRegion()).getByRole('button', { name: 'Eliminar la conexión con «SW-CORE»' }));
+    await user.click(screen.getByRole('button', { name: 'Eliminar conexión' }));
+    await within(connRegion()).findByText('La conexión no existe.');
+    expect(await within(connRegion()).findByText('No tiene conexiones.')).toBeInTheDocument();
+    expect(connHeading()).toHaveFocus();
+  });
+
+  it('la eliminación falla y la fila sigue: el foco vuelve a su botón', async () => {
+    const { user } = await openDetail(`/elements/${PORTAL.id}`, {
+      routes: { [`DELETE ${connPath(PORTAL.id)}/${SW.id}`]: () => jsonResponse(500, { status: 'error', message: 'Error interno del servidor.' }) },
+    });
+    const button = within(connRegion()).getByRole('button', { name: 'Eliminar la conexión con «SW-CORE»' });
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Eliminar conexión' }));
+    await within(connRegion()).findByText('No se pudo eliminar la conexión.');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+});

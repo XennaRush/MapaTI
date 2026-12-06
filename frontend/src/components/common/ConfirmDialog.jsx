@@ -7,7 +7,8 @@ import styles from './common.module.css';
  * Diálogo modal de confirmación (role="alertdialog"), sobre <Dialog>.
  *
  * - El foco pasa al botón de cancelar al abrir (la opción segura) y vuelve al
- *   elemento que lo tenía al cerrar.
+ *   elemento que lo tenía al cerrar o, si ya no existe o `preferFallbackFocus`
+ *   anuncia que va a desaparecer, a `fallbackFocusRef` (ver Dialog).
  * - Tab y Mayús+Tab circulan dentro del diálogo; Escape cancela.
  * - Mientras `pending`, ambos botones se deshabilitan y Escape no cierra:
  *   la operación no puede repetirse ni abandonarse a medias.
@@ -23,6 +24,8 @@ export function ConfirmDialog({
   pending = false,
   onConfirm,
   onCancel,
+  fallbackFocusRef,
+  preferFallbackFocus = false,
 }) {
   const cancelRef = useRef(null);
   return (
@@ -31,6 +34,8 @@ export function ConfirmDialog({
       title={title}
       role="alertdialog"
       initialFocusRef={cancelRef}
+      fallbackFocusRef={fallbackFocusRef}
+      preferFallbackFocus={preferFallbackFocus}
       onDismiss={onCancel}
       dismissDisabled={pending}
       busy={pending}

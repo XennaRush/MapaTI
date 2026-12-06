@@ -2,7 +2,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { useRef, useState } from 'react';
+
 import { formatDateTime, formatDuration, kindLabel } from '../../utils/format.js';
+import { ConfirmDialog } from './ConfirmDialog.jsx';
+import { Dialog } from './Dialog.jsx';
 import { Notice } from './Notice.jsx';
 import { Pagination } from './Pagination.jsx';
 import { ElementStatusBadge } from './StatusBadge.jsx';
@@ -98,5 +102,109 @@ describe('ElementStatusBadge y formato', () => {
     expect(formatDuration(3725)).toBe('1 h 2 min');
     expect(formatDuration(90000)).toBe('1 d 1 h');
     expect(formatDuration(-1)).toBeNull();
+  });
+});
+
+/** Abre un diálogo desde un botón que, opcionalmente, desaparece mientras está abierto. */
+function DialogHost({ confirm = false, pending = false, removeOpener = false, withFallback = true, preferFallback = false, onCancel = () => {} }) {
+  const [open, setOpen] = useState(false);
+  const [openerVisible, setOpenerVisible] = useState(true);
+  const fallbackRef = useRef(null);
+  const close = () => {
+    onCancel();
+    if (removeOpener) setOpenerVisible(false);
+    setOpen(false);
+  };
+  return (
+    <>
+      <h2 tabIndex={-1} ref={fallbackRef}>Destino</h2>
+      {openerVisible && <button type="button" onClick={() => setOpen(true)}>Abrir</button>}
+      {confirm ? (
+        <ConfirmDialog open={open} title="Confirmar" confirmLabel="Aceptar" pending={pending} onConfirm={() => {}} onCancel={close} fallbackFocusRef={withFallback ? fallbackRef : undefined} preferFallbackFocus={preferFallback}>
+          <p>Texto</p>
+        </ConfirmDialog>
+      ) : (
+        <Dialog open={open} title="Formulario" onDismiss={close} fallbackFocusRef={withFallback ? fallbackRef : undefined}
+          footer={<button type="button" onClick={close}>Cerrar</button>}>
+          <input aria-label="Campo" />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+describe('Dialog y ConfirmDialog', () => {
+  it('ConfirmDialog: foco en Cancelar, Tab y Mayús+Tab circulan, Escape cierra y el foco vuelve al botón', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(<DialogHost confirm onCancel={onCancel} />);
+    const opener = screen.getByRole('button', { name: 'Abrir' });
+    await user.click(opener);
+    const dialog = screen.getByRole('alertdialog', { name: 'Confirmar' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveAccessibleDescription('Texto');
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Aceptar' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Aceptar' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('ConfirmDialog en curso: botones deshabilitados y Escape no cierra', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(<DialogHost confirm pending onCancel={onCancel} />);
+    await user.click(screen.getByRole('button', { name: 'Abrir' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Aceptar' })).toBeDisabled();
+    dialog.focus();
+    await user.keyboard('{Escape}');
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  it('si el control que abrió el diálogo desaparece, el foco pasa a fallbackFocusRef', async () => {
+    const user = userEvent.setup();
+    render(<DialogHost confirm removeOpener />);
+    await user.click(screen.getByRole('button', { name: 'Abrir' }));
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('button', { name: 'Abrir' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Destino' })).toHaveFocus();
+  });
+
+  it('con el control todavía presente se prefiere a fallbackFocusRef', async () => {
+    const user = userEvent.setup();
+    render(<DialogHost />);
+    const opener = screen.getByRole('button', { name: 'Abrir' });
+    await user.click(opener);
+    expect(screen.getByRole('textbox', { name: 'Campo' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(opener).toHaveFocus();
+  });
+
+  it('preferFallbackFocus: el foco va al destino alternativo aunque el control siga presente', async () => {
+    const user = userEvent.setup();
+    render(<DialogHost confirm preferFallback />);
+    await user.click(screen.getByRole('button', { name: 'Abrir' }));
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByRole('button', { name: 'Abrir' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Destino' })).toHaveFocus();
+  });
+
+  it('sin fallbackFocusRef y sin el control original, el foco no se mueve a ningún sitio inesperado', async () => {
+    const user = userEvent.setup();
+    render(<DialogHost removeOpener withFallback={false} />);
+    await user.click(screen.getByRole('button', { name: 'Abrir' }));
+    await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Destino' })).not.toHaveFocus();
   });
 });

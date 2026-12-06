@@ -23,6 +23,8 @@ export function useRelationshipManager(config, current) {
   const [selected, setSelected] = useState(null);
   const [addError, setAddError] = useState(null);
   const [removing, setRemoving] = useState(null);
+  // La baja retira la fila (éxito, o 404: la relación ya no existía): el foco no puede volver a su botón.
+  const [rowRemoved, setRowRemoved] = useState(false);
   const [result, setResult] = useState(null);
   const lock = useRef(false);
   const busy = create.isPending || remove.isPending;
@@ -75,6 +77,7 @@ export function useRelationshipManager(config, current) {
   const startRemove = (neighbor) => {
     if (lock.current || busy) return;
     setResult(null);
+    setRowRemoved(false);
     setRemoving(neighbor);
   };
 
@@ -88,11 +91,13 @@ export function useRelationshipManager(config, current) {
     const other = removing;
     try {
       await remove.mutateAsync(config.vars(current, other));
+      setRowRemoved(true);
       setResult({ tone: 'success', title: config.remove.done(current, other) });
     } catch (error) {
       if (error?.ambiguous) {
         setResult({ tone: 'warning', assertive: true, title: config.remove.unconfirmed, message: error.message, details: [UNCONFIRMED_DETAIL] });
       } else {
+        if (error?.status === 404) setRowRemoved(true);
         setResult({
           tone: 'danger',
           title: config.remove.failed,
@@ -118,6 +123,7 @@ export function useRelationshipManager(config, current) {
     submitAdd,
     removing,
     removePending: remove.isPending,
+    rowRemoved,
     pendingRemoveId: remove.isPending ? removing?.id ?? null : null,
     startRemove,
     cancelRemove,

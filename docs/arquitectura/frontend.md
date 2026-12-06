@@ -383,6 +383,7 @@ No existe eliminación física (modelo 6.14): la baja es la desactivación.
 - Diálogo de confirmación (`alertdialog`, foco en «Cancelar») que aclara que solo se elimina la relación y que ningún elemento se elimina ni cambia de estado. Para las conexiones: «Se eliminará la conexión entre A y B».
 - Mientras se elimina, el botón muestra «Eliminando…», el diálogo no se puede cerrar y las demás acciones de la sección quedan deshabilitadas.
 - Resultado con aviso en la sección; 404 o 409, con relectura.
+- **Foco:** cuando la baja retira la fila (éxito, o 404 porque la relación ya no existía), el foco pasa al encabezado de la sección («Este elemento depende de» o «Elementos conectados»), que admite foco programático (`tabIndex="-1"`) sin entrar en el orden de Tab. Al cancelar, o si la fila sigue (error o resultado no confirmado), el foco vuelve al botón que abrió la confirmación. `Dialog` y `ConfirmDialog` admiten para ello `fallbackFocusRef` (destino si el control original ya no está en el documento) y `preferFallbackFocus` (quien abre el diálogo anuncia que ese control va a desaparecer: la fila se retira al releer el listado, después de cerrar el diálogo). Los demás diálogos no los usan y conservan su comportamiento.
 
 ### Reglas de interfaz
 
@@ -446,7 +447,7 @@ npm test               # vitest run
 npm run test:watch
 ```
 
-11 archivos y 194 pruebas, con `fetch` simulado y sin red:
+11 archivos y 207 pruebas, con `fetch` simulado y sin red:
 
 | Archivo | Cubre |
 |---|---|
@@ -457,10 +458,10 @@ npm run test:watch
 | `features/elements/elementForm.test.js` | Validación previa, normalización, cuerpos de alta y edición (solo cambios, `null` al vaciar), ausencia de longitudes inventadas; cuerpos generados aceptados por la validación real del backend. |
 | `features/elements/ElementsManagement.test.jsx` | Alta: correcta, validaciones, opcionales, 400, 409 genérico, 503, sin respuesta (no confirmada, aviso de duplicado, sin reintento), envíos duplicados, «Registrar otro», caché e inventario actualizado. Cambios sin guardar: cancelar, menú lateral (`useBlocker`), `beforeunload`. Edición: guardado de solo los cambios, cancelación, validación, 400, 404, sin respuesta (no confirmada, relectura, sin reintento), guardado en curso, elemento inactivo, edición desde la fila. Ciclo de vida: confirmación, desactivar, advertencias, reactivar, 409 con relectura, sin respuesta (no confirmada, estado releído provisional, sin reintento), acciones desde el inventario. Accesibilidad de diálogo y formulario. |
 | `services/api/relationships.test.js` | Endpoints de relaciones: rutas, métodos, cuerpos (`requiredId`, `elementId`), `DELETE` sin cuerpo y 204, validación de forma, 404 y 409 con su mensaje, escritura ambigua sin reintento; cuerpos aceptados por la validación real del backend. |
-| `features/relationships/Relationships.test.jsx` | Dependencias: listado con dirección, dependientes aparte, vacío, alta, baja, autorrelación, duplicado, ciclo, inexistente, inactivo, 503, ambiguo al crear y al eliminar, 404 al eliminar, caché de los dos extremos. Conexiones: listado desde ambos extremos, vacío, alta, baja con elemento inactivo, duplicado, autorrelación, elemento inactivo, relaciones visibles tras desactivar, ambiguo. Selector: parámetros, solo activos, exclusión del actual, carga, sin resultados, error, accesibilidad. Integración: navegación con contexto, modo edición, carga y error de listados, envíos duplicados, 500. |
+| `features/relationships/Relationships.test.jsx` | Dependencias: listado con dirección, dependientes aparte, vacío, alta, baja, autorrelación, duplicado, ciclo, inexistente, inactivo, 503, ambiguo al crear y al eliminar, 404 al eliminar, caché de los dos extremos. Conexiones: listado desde ambos extremos, vacío, alta, baja con elemento inactivo, duplicado, autorrelación, elemento inactivo, relaciones visibles tras desactivar, ambiguo. Selector: parámetros, solo activos, exclusión del actual, carga, sin resultados, error, accesibilidad. Integración: navegación con contexto, modo edición, carga y error de listados, envíos duplicados, 500. Foco tras eliminar: encabezados con `tabIndex=-1`, cancelar, última fila, fila con otras restantes, 404 y fallo. |
 | `features/elements/ElementsPage.test.jsx` | Esqueletos, tabla y opcionales; filtros, búsqueda con espera, orden, paginación y tamaño de página; vacío, sin coincidencias, página fuera de rango; error de red con reintento, 400 y 500; detalle, 404 y 400, volver conservando filtros. |
 | `app/App.test.jsx` | Navegación, enlace activo, páginas «En desarrollo» sin llamadas a su API, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; política de reintentos. |
-| `components/common/components.test.jsx` | Paginación, estados de error y vacío, avisos (`Notice`), insignias, formato de fechas y duraciones. |
+| `components/common/components.test.jsx` | Paginación, estados de error y vacío, avisos (`Notice`), insignias, formato de fechas y duraciones; `Dialog` y `ConfirmDialog`: foco inicial, Tab y Mayús+Tab circulares, Escape, operación en curso, restauración del foco y destino alternativo. |
 
 ## Limitaciones conocidas
 

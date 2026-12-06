@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { Link } from 'react-router';
 
 import { ConfirmDialog } from '../../components/common/ConfirmDialog.jsx';
@@ -103,13 +103,15 @@ function ConnectionsSection({ element, locked, canCreate, fromSearch }) {
 
 function RelationshipSection({ config, element, query, items, locked, canCreate, fromSearch, title, description, emptyText, loadErrorTitle, children }) {
   const headingId = useId();
+  const headingRef = useRef(null);
   const manager = useRelationshipManager(config, element);
   const relatedIds = new Set((items ?? []).map((n) => n.id));
 
   return (
     <section className={styles.section} aria-labelledby={headingId} aria-busy={query.isFetching}>
       <div className={styles.sectionHeader}>
-        <h3 id={headingId} className={styles.sectionTitle}>
+        {/* tabIndex -1: destino del foco tras eliminar una fila; no entra en el orden de Tab. */}
+        <h3 id={headingId} ref={headingRef} tabIndex={-1} className={styles.sectionTitle}>
           <span className={styles.typeIcon}><Icon name={config.icon} size={16} /></span>
           {title}
           <code className={styles.typeTag}>{config.type}</code>
@@ -230,6 +232,8 @@ function RelationshipSection({ config, element, query, items, locked, canCreate,
         pending={manager.removePending}
         onCancel={manager.cancelRemove}
         onConfirm={manager.confirmRemove}
+        fallbackFocusRef={headingRef}
+        preferFallbackFocus={manager.rowRemoved}
       >
         {manager.removing && config.remove.body(element, manager.removing)}
       </ConfirmDialog>
