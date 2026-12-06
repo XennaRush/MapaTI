@@ -36,11 +36,18 @@ const LIST_PARAMS = new Set(['page', 'limit', 'kind', 'status', 'search', 'sortB
 /** Entero positivo en notación decimal estricta: sin signo, ceros iniciales, decimales ni exponentes. */
 const POSITIVE_INTEGER_PATTERN = /^[1-9][0-9]*$/;
 
-/** Propiedades que el cliente puede enviar al crear un elemento. */
-const CREATE_FIELDS = new Set(['name', 'kind', 'description', 'location']);
+/** Propiedades que el usuario puede asignar, al crear o al editar (6.12). */
+export const ELEMENT_EDITABLE_FIELDS = Object.freeze(['name', 'kind', 'description', 'location']);
+const CREATE_FIELDS = new Set(ELEMENT_EDITABLE_FIELDS);
+
+/** Propiedades opcionales: un valor vacío no se almacena y, al editar, elimina la propiedad (3). */
+const OPTIONAL_FIELDS = Object.freeze(['description', 'location']);
 
 /** Propiedades inmutables o gestionadas por el servidor / por operaciones específicas (6.12). */
 const SERVER_MANAGED_FIELDS = new Set(['id', 'status', 'createdAt', 'updatedAt']);
+
+/** Mensaje para las operaciones que no admiten datos en el cuerpo (desactivar, reactivar). */
+export const EMPTY_BODY_MESSAGE = 'Esta operación no admite datos en el cuerpo de la solicitud.';
 
 /** UUID canónico 8-4-4-4-12 en hexadecimal (cualquier versión). */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -93,7 +100,7 @@ export function validateCreateElementInput(body) {
 
   // description y location: opcionales. Ausente, null o en blanco => no se almacena.
   const optional = {};
-  for (const field of ['description', 'location']) {
+  for (const field of OPTIONAL_FIELDS) {
     const value = body[field];
     if (value === undefined || value === null) continue;
     if (typeof value !== 'string') {
@@ -107,6 +114,104 @@ export function validateCreateElementInput(body) {
     throw new ValidationError(`Datos del elemento no válidos: ${problems.join('; ')}.`);
   }
   return { name, kind, optional };
+}
+
+/**
+ * Valida y normaliza el cuerpo de edición de un elemento (PATCH, 6.12).
+ *
+ * Reglas:
+ * - Al menos un campo editable: name, kind, description o location.
+ * - id, status, createdAt y updatedAt: 400 (status solo cambia con desactivar/reactivar, 6.13).
+ * - Campos no reconocidos: 400.
+ * - Campo ausente: no cambia.
+ * - name: texto no vacío; se recorta. null o en blanco: 400.
+ * - kind: valor exacto del catálogo, igual que al crear. null o vacío: 400.
+ * - description y location: texto recortado; null, vacío o en blanco => null, que
+ *   elimina la propiedad (SET e += $changes no almacena null).
+ *
+ * @returns {{ name?: string, kind?: string, description?: string|null, location?: string|null }}
+ *   Solo las propiedades enviadas. Nunca contiene status, id ni fechas.
+ * @throws {ValidationError}
+ */
+export function validateUpdateElementInput(body) {
+  if (!isPlainObject(body)) {
+    throw new ValidationError('El cuerpo de la solicitud debe ser un objeto JSON.');
+  }
+
+  const problems = [];
+  const keys = Object.keys(body);
+
+  const serverManaged = keys.filter((k) => SERVER_MANAGED_FIELDS.has(k));
+  if (serverManaged.length > 0) {
+    problems.push(`no se permite modificar ${serverManaged.join(', ')}`);
+  }
+  const unknown = keys.filter((k) => !CREATE_FIELDS.has(k) && !SERVER_MANAGED_FIELDS.has(k));
+  if (unknown.length > 0) {
+    problems.push(`campos no reconocidos: ${unknown.join(', ')}`);
+  }
+
+  const changes = {};
+  const sent = (field) => body[field] !== undefined;
+
+  if (sent('name')) {
+    const { name } = body;
+    if (name === null) {
+      problems.push('name no puede ser null');
+    } else if (typeof name !== 'string') {
+      problems.push('name debe ser texto');
+    } else if (name.trim() === '') {
+      problems.push('name no puede estar vacío');
+    } else {
+      changes.name = name.trim();
+    }
+  }
+
+  if (sent('kind')) {
+    const { kind } = body;
+    if (kind === null) {
+      problems.push('kind no puede ser null');
+    } else if (typeof kind === 'string' && kind.trim() === '') {
+      problems.push('kind no puede estar vacío');
+    } else if (typeof kind !== 'string' || !ELEMENT_KINDS.includes(kind)) {
+      problems.push(`kind debe ser uno de: ${ELEMENT_KINDS.join(', ')}`);
+    } else {
+      changes.kind = kind;
+    }
+  }
+
+  for (const field of OPTIONAL_FIELDS) {
+    if (!sent(field)) continue;
+    const value = body[field];
+    if (value === null) {
+      changes[field] = null;
+    } else if (typeof value !== 'string') {
+      problems.push(`${field} debe ser texto`);
+    } else {
+      changes[field] = value.trim() === '' ? null : value.trim();
+    }
+  }
+
+  if (!ELEMENT_EDITABLE_FIELDS.some(sent)) {
+    problems.push(`debe incluir al menos uno de: ${ELEMENT_EDITABLE_FIELDS.join(', ')}`);
+  }
+
+  if (problems.length > 0) {
+    throw new ValidationError(`Datos del elemento no válidos: ${problems.join('; ')}.`);
+  }
+  return changes;
+}
+
+/**
+ * Las operaciones de desactivación y reactivación no reciben datos: se admite
+ * una petición sin cuerpo o con un objeto JSON vacío. Los cuerpos no JSON con
+ * contenido los rechaza antes el middleware rejectNonJsonBody (middleware/empty-body.js).
+ * @throws {ValidationError}
+ */
+export function validateEmptyBody(body) {
+  if (body === undefined || (isPlainObject(body) && Object.keys(body).length === 0)) {
+    return;
+  }
+  throw new ValidationError(EMPTY_BODY_MESSAGE);
 }
 
 /**

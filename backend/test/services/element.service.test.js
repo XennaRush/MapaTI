@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { NotFoundError, ValidationError } from '../../src/errors/http-errors.js';
-import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS, WriteQueue } from '../../src/infrastructure/write-queue.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../src/errors/http-errors.js';
+import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS, WriteQueue, WriteQueueFullError } from '../../src/infrastructure/write-queue.js';
 import { ELEMENT_QUERIES } from '../../src/repositories/element.repository.js';
-import { buildPagination, createElementService } from '../../src/services/element.service.js';
-import { createElementStore, createFakeDb, fakeNode, FIXED_NOW } from '../helpers/fake-neo4j.js';
+import * as elementRepository from '../../src/repositories/element.repository.js';
+import {
+  buildDeactivationWarnings,
+  buildPagination,
+  buildReactivationWarnings,
+  createElementService,
+} from '../../src/services/element.service.js';
+import {
+  createElementStore, createFakeDb, fakeNode, FIXED_NOW, scriptedQueries,
+} from '../helpers/fake-neo4j.js';
 
 const UUID_V4_LOWER = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const EXISTING = {
@@ -458,4 +466,483 @@ describe('buildPagination', () => {
       assert.deepEqual(buildPagination(input), { ...input, ...expected });
     });
   }
+});
+
+/**
+ * Ciclo de vida: PATCH, desactivar y reactivar.
+ *
+ * El doble responde por texto EXACTO de consulta con filas fijadas por cada
+ * prueba (scriptedQueries). No aplica SET ni filtra por estado: estas pruebas
+ * verifican qué consultas y parámetros envía el servicio, en qué orden, dentro
+ * de qué transacción y cómo decide con las filas recibidas. Lo que Neo4j haga
+ * con esas consultas se comprueba en las pruebas del texto Cypher y contra AuraDB.
+ */
+describe('ciclo de vida de Element', () => {
+  const Q = ELEMENT_QUERIES;
+  const ID = EXISTING.id;
+  const nodeWith = (props) => fakeNode({ ...EXISTING, ...props });
+
+  function setupScripted(handlers, { replayWrite = false, queue = spyQueue() } = {}) {
+    const db = createFakeDb({ onRun: scriptedQueries(handlers), replayWrite });
+    const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+    return { service, db, queue };
+  }
+
+  /** Comprueba la infraestructura común: una cola, una sesión cerrada, una executeWrite con timeout. */
+  function assertSingleWrite({ db, queue }) {
+    assert.equal(queue.enqueueCalls, 1);
+    assert.equal(db.calls.sessionsOpened, 1);
+    assert.equal(db.calls.sessionsClosed, 1);
+    assert.equal(db.calls.executeWrite.length, 1);
+    assert.equal(db.calls.executeRead.length, 0);
+    assert.deepEqual(db.calls.executeWrite[0].config, { timeout: NEO4J_WRITE_TRANSACTION_TIMEOUT_MS });
+    assert.equal(queue.getStats().active, 0);
+  }
+
+  async function assertRejectsWith(promise, ErrorClass, status, fragment) {
+    await assert.rejects(promise, (err) => {
+      assert.ok(err instanceof ErrorClass, `se esperaba ${ErrorClass.name} y llegó ${err?.name}`);
+      assert.equal(err.status, status);
+      if (fragment) assert.match(err.message, fragment);
+      return true;
+    });
+  }
+
+  describe('updateElement', () => {
+    it('envía UPDATE_ELEMENT con el id normalizado y solo los cambios validados', async () => {
+      const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({ name: 'SRV-DB-02' }) }] });
+      await ctx.service.updateElement(ID.toUpperCase(), { name: '  SRV-DB-02 ', location: '   ' });
+      assert.equal(ctx.db.calls.runs.length, 1);
+      const { query, params } = ctx.db.calls.runs[0];
+      assert.equal(query, Q.UPDATE_ELEMENT);
+      assert.deepEqual(params, { id: ID, changes: { name: 'SRV-DB-02', location: null } });
+    });
+
+    it('eliminación de opcionales: null y cadena vacía llegan a $changes como null', async () => {
+      const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({}) }] });
+      await ctx.service.updateElement(ID, { description: null, location: '' });
+      assert.deepEqual(ctx.db.calls.runs[0].params.changes, { description: null, location: null });
+    });
+
+    it('nunca envía status, id ni fechas (editar un inactivo no puede reactivarlo)', async () => {
+      const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({ status: 'inactive' }) }] });
+      const element = await ctx.service.updateElement(ID, { name: 'A', kind: 'other', description: 'd', location: 'l' });
+      const { params } = ctx.db.calls.runs[0];
+      assert.deepEqual(Object.keys(params).sort(), ['changes', 'id']);
+      assert.deepEqual(Object.keys(params.changes).sort(), ['description', 'kind', 'location', 'name']);
+      // Respuesta simulada: comprueba que el servicio devuelve el estado que entrega la base, sin alterarlo.
+      assert.equal(element.status, 'inactive');
+    });
+
+    it('devuelve el elemento serializado que entrega la base', async () => {
+      const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({ name: 'Nuevo' }) }] });
+      const element = await ctx.service.updateElement(ID, { name: 'Nuevo' });
+      assert.equal(element.name, 'Nuevo');
+      assert.equal(element.createdAt, '2026-12-05T10:30:00.123000000Z');
+      assert.equal(typeof element.updatedAt, 'string');
+    });
+
+    it('pasa por la cola y escribe en una sola executeWrite con timeout; cierra la sesión', async () => {
+      const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({}) }] });
+      await ctx.service.updateElement(ID, { name: 'A' });
+      assertSingleWrite(ctx);
+    });
+
+    it('404 si el elemento no existe; la sesión se cierra y la cola se libera', async () => {
+      const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [] });
+      await assertRejectsWith(ctx.service.updateElement(ID, { name: 'A' }), NotFoundError, 404, /Elemento no encontrado/);
+      assertSingleWrite(ctx);
+    });
+
+    for (const [caso, id, body] of [
+      ['UUID inválido', 'no-es-uuid', { name: 'A' }],
+      ['objeto vacío', ID, {}],
+      ['status', ID, { status: 'active' }],
+      ['campo desconocido', ID, { name: 'A', foo: 1 }],
+      ['name null', ID, { name: null }],
+      ['kind fuera del catálogo', ID, { kind: 'printer' }],
+      ['sin cuerpo', ID, undefined],
+    ]) {
+      it(`400 (${caso}) antes de la cola: no ocupa la cola ni abre sesión`, async () => {
+        const ctx = setupScripted({});
+        await assertRejectsWith(ctx.service.updateElement(id, body), ValidationError, 400);
+        assert.equal(ctx.queue.enqueueCalls, 0);
+        assert.equal(ctx.db.calls.sessionsOpened, 0);
+      });
+    }
+
+    it('un fallo de Neo4j se propaga, la sesión se cierra y la cola se libera', async () => {
+      const failure = new Error('fallo de Neo4j');
+      const db = createFakeDb({ failWith: failure });
+      const queue = spyQueue();
+      const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+      await assert.rejects(service.updateElement(ID, { name: 'A' }), (err) => err === failure);
+      assert.equal(db.calls.sessionsClosed, 1);
+      assert.equal(queue.getStats().active, 0);
+    });
+
+    it('reintento ambiguo: repite la misma consulta con los mismos parámetros (updatedAt se recalcula en la base)', async () => {
+      const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({}) }] }, { replayWrite: true });
+      await ctx.service.updateElement(ID, { description: null });
+      assert.equal(ctx.db.calls.runs.length, 2);
+      assert.deepEqual(ctx.db.calls.runs[1], ctx.db.calls.runs[0]);
+      assert.equal(ctx.queue.enqueueCalls, 1);
+    });
+  });
+
+  describe('deactivateElement', () => {
+    function setupDeactivation({ status = 'active', pendingIncidents = 0, updated = true, exists = true } = {}) {
+      return setupScripted({
+        [Q.GET_DEACTIVATION_STATE]: () => (exists ? [{ status, pendingIncidents }] : []),
+        [Q.DEACTIVATE_ELEMENT]: () => (updated ? [{ e: nodeWith({ status: 'inactive' }) }] : []),
+      });
+    }
+
+    it('lee el estado y aplica la transición en la misma transacción, en ese orden', async () => {
+      const ctx = setupDeactivation();
+      const result = await ctx.service.deactivateElement(ID.toUpperCase());
+      assert.deepEqual(ctx.db.calls.runs.map((r) => r.query), [Q.GET_DEACTIVATION_STATE, Q.DEACTIVATE_ELEMENT]);
+      assert.deepEqual(ctx.db.calls.runs.map((r) => r.params), [{ id: ID }, { id: ID }]);
+      assertSingleWrite(ctx);
+      assert.equal(result.element.status, 'inactive');
+    });
+
+    it('sin incidentes pendientes: warnings vacío', async () => {
+      const { service } = setupDeactivation({ pendingIncidents: 0 });
+      const { warnings } = await service.deactivateElement(ID, {});
+      assert.deepEqual(warnings, []);
+    });
+
+    it('con incidentes pendientes: desactiva igualmente y advierte PENDING_INCIDENTS', async () => {
+      const ctx = setupDeactivation({ pendingIncidents: 3 });
+      const { element, warnings } = await ctx.service.deactivateElement(ID);
+      assert.equal(ctx.db.calls.runs[1].query, Q.DEACTIVATE_ELEMENT, 'los incidentes no impiden la desactivación');
+      assert.equal(element.status, 'inactive');
+      assert.deepEqual(warnings, [{
+        code: 'PENDING_INCIDENTS',
+        count: 3,
+        message: 'El elemento tiene 3 incidentes abiertos o en progreso asociados. La desactivación no los modifica.',
+      }]);
+    });
+
+    it('un solo incidente pendiente usa el singular', async () => {
+      const { service } = setupDeactivation({ pendingIncidents: 1 });
+      const { warnings } = await service.deactivateElement(ID);
+      assert.equal(warnings[0].count, 1);
+      assert.match(warnings[0].message, /tiene 1 incidente abierto o en progreso asociado\./);
+    });
+
+    it('409 si ya está inactivo: no ejecuta la transición', async () => {
+      const ctx = setupDeactivation({ status: 'inactive' });
+      await assertRejectsWith(ctx.service.deactivateElement(ID), ConflictError, 409, /ya está inactivo/);
+      assert.deepEqual(ctx.db.calls.runs.map((r) => r.query), [Q.GET_DEACTIVATION_STATE]);
+      assertSingleWrite(ctx);
+    });
+
+    it('409 si el estado almacenado no es válido: no ejecuta la transición', async () => {
+      const ctx = setupDeactivation({ status: 'retired' });
+      await assertRejectsWith(ctx.service.deactivateElement(ID), ConflictError, 409, /no permite desactivarlo/);
+      assert.equal(ctx.db.calls.runs.length, 1);
+    });
+
+    it('409 si la actualización protegida no encuentra el elemento en active (el estado cambió)', async () => {
+      const ctx = setupDeactivation({ updated: false });
+      await assertRejectsWith(ctx.service.deactivateElement(ID), ConflictError, 409, /cambió durante la operación/);
+      assertSingleWrite(ctx);
+    });
+
+    it('404 si no existe: no ejecuta la transición', async () => {
+      const ctx = setupDeactivation({ exists: false });
+      await assertRejectsWith(ctx.service.deactivateElement(ID), NotFoundError, 404);
+      assert.equal(ctx.db.calls.runs.length, 1);
+      assertSingleWrite(ctx);
+    });
+
+    it('400 antes de la cola con un UUID inválido o datos en el cuerpo', async () => {
+      for (const [id, body] of [['x', undefined], [ID, { status: 'inactive' }], [ID, []]]) {
+        const ctx = setupDeactivation();
+        await assertRejectsWith(ctx.service.deactivateElement(id, body), ValidationError, 400);
+        assert.equal(ctx.queue.enqueueCalls, 0);
+        assert.equal(ctx.db.calls.sessionsOpened, 0);
+      }
+    });
+  });
+
+  describe('reactivateElement', () => {
+    const NO_RELATIONS = { dependsOnOutgoing: 0, dependsOnIncoming: 0, connectedTo: 0 };
+
+    function setupReactivation({ status = 'inactive', inCycle = false, counts = NO_RELATIONS, updated = true, exists = true } = {}) {
+      return setupScripted({
+        [Q.GET_REACTIVATION_STATE]: () => (exists ? [{ status, inCycle, ...counts }] : []),
+        [Q.REACTIVATE_ELEMENT]: () => (updated ? [{ e: nodeWith({ status: 'active' }) }] : []),
+      });
+    }
+
+    it('lee el estado y aplica la transición en la misma transacción, en ese orden', async () => {
+      const ctx = setupReactivation();
+      const result = await ctx.service.reactivateElement(ID);
+      assert.deepEqual(ctx.db.calls.runs.map((r) => r.query), [Q.GET_REACTIVATION_STATE, Q.REACTIVATE_ELEMENT]);
+      assert.deepEqual(ctx.db.calls.runs.map((r) => r.params), [{ id: ID }, { id: ID }]);
+      assertSingleWrite(ctx);
+      assert.equal(result.element.status, 'active');
+    });
+
+    it('sin relaciones conservadas: warnings vacío', async () => {
+      const { service } = setupReactivation();
+      assert.deepEqual((await service.reactivateElement(ID)).warnings, []);
+    });
+
+    it('con relaciones conservadas: advierte RETAINED_RELATIONSHIPS con los tres conteos', async () => {
+      const { service } = setupReactivation({ counts: { dependsOnOutgoing: 2, dependsOnIncoming: 1, connectedTo: 3 } });
+      const { warnings } = await service.reactivateElement(ID);
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0].code, 'RETAINED_RELATIONSHIPS');
+      assert.deepEqual(warnings[0].counts, { dependsOnOutgoing: 2, dependsOnIncoming: 1, connectedTo: 3 });
+      assert.match(warnings[0].message, /conserva 6 relaciones/);
+      assert.deepEqual(Object.keys(warnings[0]), ['code', 'counts', 'message']);
+    });
+
+    for (const counts of [
+      { dependsOnOutgoing: 1, dependsOnIncoming: 0, connectedTo: 0 },
+      { dependsOnOutgoing: 0, dependsOnIncoming: 1, connectedTo: 0 },
+      { dependsOnOutgoing: 0, dependsOnIncoming: 0, connectedTo: 1 },
+    ]) {
+      it(`advierte con una sola relación de cualquier tipo (${JSON.stringify(counts)})`, async () => {
+        const { service } = setupReactivation({ counts });
+        const { warnings } = await service.reactivateElement(ID);
+        assert.deepEqual(warnings[0].counts, counts);
+        assert.match(warnings[0].message, /conserva 1 relación /);
+      });
+    }
+
+    it('409 si forma parte de un ciclo DEPENDS_ON: no ejecuta la transición', async () => {
+      const ctx = setupReactivation({ inCycle: true, counts: { dependsOnOutgoing: 1, dependsOnIncoming: 1, connectedTo: 0 } });
+      await assertRejectsWith(ctx.service.reactivateElement(ID), ConflictError, 409, /ciclo de dependencias/);
+      assert.deepEqual(ctx.db.calls.runs.map((r) => r.query), [Q.GET_REACTIVATION_STATE]);
+      assertSingleWrite(ctx);
+    });
+
+    describe('resultado de la comprobación de ciclos no verificable', () => {
+      const UNVERIFIED = /No fue posible verificar la integridad de las dependencias/;
+
+      for (const [caso, inCycle] of [['null', null], ["'false' (texto)", 'false'], ['0', 0], ['1', 1], ['objeto', {}]]) {
+        it(`409 con inCycle ${caso}: no ejecuta la transición ni afirma que hay un ciclo`, async () => {
+          const ctx = setupReactivation({ inCycle });
+          await assertRejectsWith(ctx.service.reactivateElement(ID), ConflictError, 409, UNVERIFIED);
+          await assert.rejects(ctx.service.reactivateElement(ID), (err) => !/ciclo de dependencias/.test(err.message));
+          assert.ok(ctx.db.calls.runs.every((r) => r.query !== Q.REACTIVATE_ELEMENT));
+        });
+      }
+
+      it('409 si el estado leído no incluye inCycle (repositorio sin el dato): no reactiva', async () => {
+        let transitionCalls = 0;
+        const repository = {
+          ...elementRepository,
+          getReactivationState: async () => ({
+            status: 'inactive', dependsOnOutgoing: 0, dependsOnIncoming: 0, connectedTo: 0,
+          }),
+          reactivateElement: async () => {
+            transitionCalls += 1;
+            return null;
+          },
+        };
+        const db = createFakeDb();
+        const queue = spyQueue();
+        const service = createElementService({ openSession: db.openSession, writeQueue: queue, repository });
+        await assertRejectsWith(service.reactivateElement(ID), ConflictError, 409, UNVERIFIED);
+        assert.equal(transitionCalls, 0);
+        assert.equal(db.calls.sessionsClosed, 1);
+        assert.equal(queue.getStats().active, 0);
+      });
+
+      it('solo inCycle === false permite la transición', async () => {
+        const ctx = setupReactivation({ inCycle: false });
+        await ctx.service.reactivateElement(ID);
+        assert.equal(ctx.db.calls.runs[1].query, Q.REACTIVATE_ELEMENT);
+      });
+    });
+
+    it('409 si ya está activo: no ejecuta la transición (antes de valorar el ciclo)', async () => {
+      const ctx = setupReactivation({ status: 'active', inCycle: true });
+      await assertRejectsWith(ctx.service.reactivateElement(ID), ConflictError, 409, /ya está activo/);
+      assert.equal(ctx.db.calls.runs.length, 1);
+    });
+
+    it('409 si el estado almacenado no es válido', async () => {
+      const ctx = setupReactivation({ status: 'retired' });
+      await assertRejectsWith(ctx.service.reactivateElement(ID), ConflictError, 409, /no permite reactivarlo/);
+      assert.equal(ctx.db.calls.runs.length, 1);
+    });
+
+    it('409 si la actualización protegida no encuentra el elemento en inactive (el estado cambió)', async () => {
+      const ctx = setupReactivation({ updated: false });
+      await assertRejectsWith(ctx.service.reactivateElement(ID), ConflictError, 409, /cambió durante la operación/);
+    });
+
+    it('404 si no existe', async () => {
+      const ctx = setupReactivation({ exists: false });
+      await assertRejectsWith(ctx.service.reactivateElement(ID), NotFoundError, 404);
+      assert.equal(ctx.db.calls.runs.length, 1);
+      assertSingleWrite(ctx);
+    });
+
+    it('400 antes de la cola con datos en el cuerpo', async () => {
+      const ctx = setupReactivation();
+      await assertRejectsWith(ctx.service.reactivateElement(ID, { force: true }), ValidationError, 400);
+      assert.equal(ctx.queue.enqueueCalls, 0);
+      assert.equal(ctx.db.calls.sessionsOpened, 0);
+    });
+  });
+
+  describe('infraestructura común de escritura (runWrite)', () => {
+    it('las cuatro escrituras abren la sesión con la cola ocupada por la propia operación', async () => {
+      const queue = spyQueue();
+      const onRun = scriptedQueries({
+        [Q.CREATE_ELEMENT]: (p) => [{ e: nodeWith({ id: p.id }) }],
+        [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({}) }],
+        [Q.GET_DEACTIVATION_STATE]: () => [{ status: 'active', pendingIncidents: 0 }],
+        [Q.DEACTIVATE_ELEMENT]: () => [{ e: nodeWith({ status: 'inactive' }) }],
+        [Q.GET_REACTIVATION_STATE]: () => [{ status: 'inactive', inCycle: false, dependsOnOutgoing: 0, dependsOnIncoming: 0, connectedTo: 0 }],
+        [Q.REACTIVATE_ELEMENT]: () => [{ e: nodeWith({}) }],
+      });
+      const db = createFakeDb({ onRun });
+      const activeAtOpen = [];
+      const service = createElementService({
+        openSession: () => {
+          activeAtOpen.push(queue.getStats().active);
+          return db.openSession();
+        },
+        writeQueue: queue,
+      });
+
+      await service.createElement({ name: 'A', kind: 'server' });
+      await service.updateElement(ID, { name: 'B' });
+      await service.deactivateElement(ID);
+      await service.reactivateElement(ID);
+
+      assert.equal(queue.enqueueCalls, 4);
+      assert.deepEqual(activeAtOpen, [1, 1, 1, 1]);
+      assert.equal(db.calls.executeWrite.length, 4);
+      assert.ok(db.calls.executeWrite.every((c) => c.config.timeout === NEO4J_WRITE_TRANSACTION_TIMEOUT_MS));
+      assert.equal(db.calls.sessionsClosed, 4);
+      assert.equal(queue.getStats().active, 0);
+    });
+
+    it('serializa escrituras concurrentes de distinto tipo: nunca dos a la vez', async () => {
+      const onRun = scriptedQueries({
+        [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({}) }],
+        [Q.GET_DEACTIVATION_STATE]: () => [{ status: 'active', pendingIncidents: 0 }],
+        [Q.DEACTIVATE_ELEMENT]: () => [{ e: nodeWith({ status: 'inactive' }) }],
+        [Q.GET_REACTIVATION_STATE]: () => [{ status: 'inactive', inCycle: false, dependsOnOutgoing: 0, dependsOnIncoming: 0, connectedTo: 0 }],
+        [Q.REACTIVATE_ELEMENT]: () => [{ e: nodeWith({}) }],
+      });
+      const db = createFakeDb({ onRun });
+      let running = 0;
+      let maxRunning = 0;
+      const slowOpen = () => {
+        const session = db.openSession();
+        const executeWrite = session.executeWrite;
+        session.executeWrite = async (work, config) => {
+          running += 1;
+          maxRunning = Math.max(maxRunning, running);
+          await new Promise((r) => setTimeout(r, 5));
+          try {
+            return await executeWrite(work, config);
+          } finally {
+            running -= 1;
+          }
+        };
+        return session;
+      };
+      const service = createElementService({ openSession: slowOpen, writeQueue: new WriteQueue() });
+
+      await Promise.all([
+        service.updateElement(ID, { name: 'A' }),
+        service.deactivateElement(ID),
+        service.reactivateElement(ID),
+        service.updateElement(ID, { location: null }),
+      ]);
+      assert.equal(maxRunning, 1);
+      assert.equal(db.calls.sessionsClosed, 4);
+    });
+
+    it('un error de la cola (503) se propaga sin abrir sesión', async () => {
+      const db = createFakeDb();
+      const fullQueue = { enqueue: () => Promise.reject(new WriteQueueFullError()) };
+      const service = createElementService({ openSession: db.openSession, writeQueue: fullQueue });
+      for (const call of [
+        () => service.updateElement(ID, { name: 'A' }),
+        () => service.deactivateElement(ID),
+        () => service.reactivateElement(ID),
+      ]) {
+        await assert.rejects(call(), WriteQueueFullError);
+      }
+      assert.equal(db.calls.sessionsOpened, 0);
+    });
+
+    it('un fallo al cerrar la sesión no oculta una transición confirmada', async (t) => {
+      const logged = t.mock.method(console, 'error', () => {});
+      const db = createFakeDb({
+        onRun: scriptedQueries({
+          [Q.GET_DEACTIVATION_STATE]: () => [{ status: 'active', pendingIncidents: 0 }],
+          [Q.DEACTIVATE_ELEMENT]: () => [{ e: nodeWith({ status: 'inactive' }) }],
+        }),
+        closeFailsWith: Object.assign(new Error('socket cerrado'), { code: 'ServiceUnavailable' }),
+      });
+      const service = createElementService({ openSession: db.openSession, writeQueue: new WriteQueue() });
+      const { element } = await service.deactivateElement(ID);
+      assert.equal(element.status, 'inactive');
+      assert.equal(logged.mock.callCount(), 1);
+    });
+
+    it('un 409 dentro de la transacción no deja la cola ocupada y la siguiente escritura continúa', async () => {
+      const queue = spyQueue();
+      const db = createFakeDb({
+        onRun: scriptedQueries({
+          [Q.GET_DEACTIVATION_STATE]: () => [{ status: 'inactive', pendingIncidents: 0 }],
+          [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({}) }],
+        }),
+      });
+      const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+      await assert.rejects(service.deactivateElement(ID), ConflictError);
+      await service.updateElement(ID, { name: 'B' });
+      assert.equal(queue.getStats().active, 0);
+      assert.equal(queue.getStats().failed, 1);
+      assert.equal(db.calls.sessionsClosed, 2);
+    });
+  });
+
+  describe('reintento ambiguo de desactivar', () => {
+    it('si el primer intento se confirmó, el segundo encuentra inactive y responde 409 (limitación documentada)', async () => {
+      // El doble devuelve 'active' en el primer intento e 'inactive' en el segundo:
+      // representa el estado que vería un reintento tras un commit cuya confirmación se perdió.
+      let attempt = 0;
+      const db = createFakeDb({
+        replayWrite: true,
+        onRun: scriptedQueries({
+          [Q.GET_DEACTIVATION_STATE]: () => {
+            attempt += 1;
+            return [{ status: attempt === 1 ? 'active' : 'inactive', pendingIncidents: 0 }];
+          },
+          [Q.DEACTIVATE_ELEMENT]: () => [{ e: nodeWith({ status: 'inactive' }) }],
+        }),
+      });
+      const service = createElementService({ openSession: db.openSession, writeQueue: new WriteQueue() });
+      await assert.rejects(service.deactivateElement(ID), ConflictError);
+    });
+  });
+});
+
+describe('buildDeactivationWarnings y buildReactivationWarnings', () => {
+  it('no generan advertencias con conteo cero', () => {
+    assert.deepEqual(buildDeactivationWarnings({ pendingIncidents: 0 }), []);
+    assert.deepEqual(buildReactivationWarnings({ dependsOnOutgoing: 0, dependsOnIncoming: 0, connectedTo: 0 }), []);
+  });
+
+  it('PENDING_INCIDENTS tiene code, count y message', () => {
+    const [w] = buildDeactivationWarnings({ pendingIncidents: 2 });
+    assert.deepEqual(Object.keys(w), ['code', 'count', 'message']);
+    assert.equal(w.code, 'PENDING_INCIDENTS');
+    assert.equal(w.count, 2);
+  });
 });
