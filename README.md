@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado y la gestión de elementos (inventario, registro, edición, desactivación y reactivación); el resto de módulos aún no tiene interfaz.
+> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado, la gestión de elementos (inventario, registro, edición, desactivación y reactivación) y la gestión de sus dependencias y conexiones desde el detalle de cada elemento; el resto de módulos aún no tiene interfaz.
 
 ## Descripción general
 
@@ -52,7 +52,7 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 |---|---|
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | En desarrollo (detalle abajo) |
-| Frontend (React + Vite) | En desarrollo: panel y gestión de elementos (detalle abajo) |
+| Frontend (React + Vite) | En desarrollo: panel, gestión de elementos y de sus relaciones (detalle abajo) |
 | Análisis de impacto | Implementado (backend) |
 
 Implementado en el backend:
@@ -80,9 +80,13 @@ Implementado en el frontend (`frontend/`):
   Los formularios validan antes de enviar, muestran los errores del backend sin perder lo escrito, evitan envíos duplicados y avisan de los cambios sin guardar. No hay eliminación física.
 
   Las escrituras tienen un tiempo máximo de 60 s y nunca se reintentan solas. Si una no recibe respuesta, la interfaz indica que pudo aplicarse y vuelve a consultar el estado, sin darlo por definitivo. Detalles en `docs/arquitectura/frontend.md`.
+- **Gestión de relaciones** desde el detalle de cada elemento:
+  - «Este elemento depende de»: dependencias `DEPENDS_ON` del elemento hacia lo que necesita (`GET`, `POST` y `DELETE` de `/api/elements/:id/dependencies`), con los elementos que dependen de él aparte, solo para consulta;
+  - «Elementos conectados»: conexiones `CONNECTED_TO`, sin dirección (`/api/elements/:id/connections`);
+  - selector de elementos activos con búsqueda y paginación (`GET /api/elements`), confirmación de la baja (solo se elimina la relación, nunca un elemento) y mensajes del backend para autorrelaciones, duplicados, ciclos y elementos inactivos. Los ciclos los detecta el backend. Las escrituras siguen la misma política de 60 s, sin reintentos y con resultados no confirmados cuando falta la respuesta.
 - Pruebas automatizadas (`npm test` en `frontend/`).
 
-Pendiente en el frontend: interfaz de Relaciones, Análisis de impacto, Incidentes y Técnicos. Aparecen en la navegación como «En desarrollo» y no son pantallas funcionales.
+Pendiente en el frontend: vista global de Relaciones (explorador gráfico de la infraestructura), Análisis de impacto, Incidentes y Técnicos. Aparecen en la navegación como «En desarrollo» y no son pantallas funcionales.
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 

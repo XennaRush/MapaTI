@@ -307,6 +307,12 @@
   gap: var(--space-3);
 }
 
+.dialogWide {
+  width: min(640px, 100%);
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow-y: auto;
+}
+
 .dialogTitle {
   font-size: var(--text-md);
   font-weight: 650;

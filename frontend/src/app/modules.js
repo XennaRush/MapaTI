@@ -18,7 +18,7 @@ export const MODULES = Object.freeze([
     label: 'Elementos',
     icon: 'elements',
     available: true,
-    summary: 'Inventario de la infraestructura: registro, consulta, edición, desactivación y reactivación de elementos.',
+    summary: 'Inventario de la infraestructura: registro, consulta, edición, desactivación y reactivación de elementos, y gestión de sus dependencias y conexiones.',
   },
   {
     key: 'relationships',
@@ -26,7 +26,7 @@ export const MODULES = Object.freeze([
     label: 'Relaciones',
     icon: 'relationships',
     available: false,
-    summary: 'Dependencias (DEPENDS_ON) y conexiones (CONNECTED_TO) entre elementos.',
+    summary: 'Vista global de las dependencias (DEPENDS_ON) y conexiones (CONNECTED_TO). Ya se gestionan desde el detalle de cada elemento.',
     apiDoc: 'docs/arquitectura/api-relaciones.md',
   },
   {

@@ -2,7 +2,7 @@
 
 Interfaz web de MapaTI (`frontend/`). Consume la API REST del backend. No accede a Neo4j, no conoce credenciales y no guarda estado propio fuera del navegador.
 
-**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j) y la **gestión de elementos**: inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación. Relaciones, Análisis de impacto, Incidentes y Técnicos aparecen en la navegación como «En desarrollo»: muestran una página informativa, sin datos ni acciones.
+**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación) y la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja). El módulo **Relaciones** de la navegación (vista global de la infraestructura, con explorador gráfico) sigue pendiente, igual que Análisis de impacto, Incidentes y Técnicos: aparecen como «En desarrollo» y muestran una página informativa, sin datos ni acciones.
 
 ## Tecnologías
 
@@ -15,7 +15,7 @@ Interfaz web de MapaTI (`frontend/`). Consume la API REST del backend. No accede
 | TanStack Query (`@tanstack/react-query`) | 5.108.6 | Estado remoto: caché por clave de consulta, cancelación de peticiones obsoletas, conservación de la página anterior al paginar, reintento controlado, actualización periódica del estado de salud y mutaciones con invalidación de caché. Evita reimplementar todo eso a mano. |
 | Vitest + Testing Library + jsdom | 5.1.2 / 16.3.3 / 31.0.1 | Pruebas (solo desarrollo). Vitest reutiliza la configuración de Vite. |
 
-Sin otras dependencias de ejecución; la gestión de elementos no añadió ninguna. No se usa gestor de estado global (Redux, Zustand): el estado remoto vive en TanStack Query, el estado de los filtros en la URL y el de los formularios en cada formulario. Tampoco hay biblioteca de formularios, de diálogos, de iconos (SVG propios en línea), de componentes, de CSS ni de visualización de grafos. `npm audit`: 0 vulnerabilidades.
+Sin otras dependencias de ejecución; ni la gestión de elementos ni la de relaciones añadieron ninguna. No se usa gestor de estado global (Redux, Zustand): el estado remoto vive en TanStack Query, el estado de los filtros en la URL y el de los formularios en cada formulario. Tampoco hay biblioteca de formularios, de diálogos, de iconos (SVG propios en línea), de componentes, de CSS ni de visualización de grafos. `npm audit`: 0 vulnerabilidades.
 
 No hay linter configurado (tampoco en el backend). Queda como decisión pendiente.
 
@@ -36,14 +36,16 @@ frontend/
     │   └── queryClient.js    # política de reintentos y caché
     ├── components/
     │   ├── layout/           # AppLayout, Sidebar, Topbar
-    │   └── common/           # Icon, StatusBadge, Pagination, ViewStates, Notice, ConfirmDialog; form.module.css
+    │   └── common/           # Icon, StatusBadge, Pagination, ViewStates, Notice, Dialog, ConfirmDialog; form.module.css
     ├── features/
     │   ├── dashboard/        # DashboardPage, useHealth
     │   ├── elements/         # ElementsPage, ElementsFilters, ElementsTable, ElementDetailPage, ElementCreatePage,
     │   │                     # ElementForm, elementForm, listParams, useElements, useElementStatusAction
+    │   ├── relationships/    # ElementRelationships (área del detalle), ElementPicker, relationshipTypes,
+    │   │                     # useRelationships, useRelationshipManager
     │   └── modules/          # ModulePlaceholderPage, NotFoundPage
     ├── hooks/                # useUnsavedChangesGuard
-    ├── services/api/         # client, config, contracts, elements, health, ApiClientContext
+    ├── services/api/         # client, config, contracts, elements, relationships, health, ApiClientContext
     ├── utils/format.js       # etiquetas en español, fechas, números, duraciones
     ├── styles/               # tokens.css (variables de diseño), global.css
     └── test/                 # setup y utilidades SOLO de pruebas
@@ -58,8 +60,8 @@ Cada funcionalidad vive en `features/<nombre>/`, con sus componentes, hooks y es
 | `/` | Panel: estado del backend y de Neo4j y resumen de módulos | `GET /api/health`, `GET /api/health/neo4j` |
 | `/elements` | Inventario de elementos, con acciones por fila | `GET /api/elements`; `POST /api/elements/:id/deactivate` \| `reactivate` |
 | `/elements/new` | Registro de un elemento | `POST /api/elements` |
-| `/elements/:id` | Detalle de un elemento con modo edición y ciclo de vida | `GET /api/elements/:id`, `PATCH /api/elements/:id`, `POST /api/elements/:id/deactivate` \| `reactivate` |
-| `/relationships`, `/impact`, `/incidents`, `/technicians` | Página «En desarrollo» | ninguna |
+| `/elements/:id` | Detalle de un elemento con modo edición, ciclo de vida y área «Relaciones» | `GET /api/elements/:id`, `PATCH /api/elements/:id`, `POST /api/elements/:id/deactivate` \| `reactivate`; `GET`, `POST` y `DELETE` de `/api/elements/:id/dependencies` y `/connections`; `GET /api/elements` (selector) |
+| `/relationships`, `/impact`, `/incidents`, `/technicians` | Página «En desarrollo» (en `/relationships`, la vista global pendiente) | ninguna |
 | `*` | Página no encontrada | ninguna |
 
 La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/health/neo4j` (cada 30 s) para el indicador de conexión. Usa la misma caché que el panel.
@@ -163,12 +165,33 @@ Campos editables: `name`, `kind`, `description`, `location` (backend: `ELEMENT_E
 - 409 con mensaje público: ya estaba en el estado de destino, ciclo de `DEPENDS_ON` al reactivar, integridad no verificable, o estado cambiado durante la operación. También 400, 404, 503 y 500.
 - No existe eliminación física.
 
+### Relaciones (`services/api/relationships.js`)
+
+Contrato: `docs/arquitectura/api-relaciones.md`. Ninguna operación crea, modifica ni elimina elementos.
+
+| Método y ruta | Cuerpo | Respuesta usada |
+|---|---|---|
+| `GET /api/elements/:id/dependencies` | — | `200 { data: { elementId, dependsOn, dependents } }` |
+| `POST /api/elements/:id/dependencies` | `{ "requiredId": "<uuid>" }` | `201 { data: { dependentId, requiredId } }` |
+| `DELETE /api/elements/:id/dependencies/:requiredId` | ninguno | `204` sin cuerpo |
+| `GET /api/elements/:id/connections` | — | `200 { data: { elementId, connections } }` |
+| `POST /api/elements/:id/connections` | `{ "elementId": "<uuid>" }` | `201 { data: { elementId, connectedElementId } }` |
+| `DELETE /api/elements/:id/connections/:otherId` | ninguno | `204` sin cuerpo |
+
+- **`DEPENDS_ON`:** `(dependiente)-[:DEPENDS_ON]->(requerido)`. En la ruta, `:id` es siempre el dependiente, y la interfaz siempre usa el elemento actual como `:id`: lo que se crea desde un detalle es siempre «este elemento depende del seleccionado». `dependsOn` lista lo que el elemento necesita; `dependents`, lo que lo necesita.
+- **`CONNECTED_TO`:** sin dirección. El backend la almacena del UUID menor al mayor, pero ese orden no se muestra ni se interpreta; `DELETE …/A/connections/B` equivale a `DELETE …/B/connections/A`.
+- Cada vecino de un listado tiene exactamente `name`, `id`, `kind` y `status`, incluidos los **inactivos**. Los listados no se paginan y llegan ordenados por nombre sin mayúsculas e `id`; la interfaz conserva ese orden. Una respuesta con otra forma es un error, no se completa con datos inventados.
+- Errores con mensaje público: 400 (cuerpo, UUID, autorrelación), 404 (elemento o relación inexistente), 409 (elemento inactivo al crear, duplicado, ciclo, ciclo no verificable, estado cambiado durante la operación), 413, 503 (cola de escritura) y 500.
+- `DELETE` se envía sin cuerpo y sin `Content-Type`.
+
 ### Comprobación de contratos de escritura
 
 En esta fase no se ejecutaron escrituras contra AuraDB. Los contratos de escritura se verifican así:
 
 - `elementForm.test.js` pasa los cuerpos que genera el formulario por la validación **real** del backend (`validateCreateElementInput`, `validateUpdateElementInput`): todo formulario válido produce un cuerpo aceptado, con los mismos valores normalizados, y lo que el formulario rechaza también lo rechaza el backend.
 - `contracts.test.js` compara `ELEMENT_EDITABLE_FIELDS` y los catálogos con las constantes del backend.
+- `relationships.test.js` pasa los cuerpos de alta de dependencias y conexiones por la validación **real** del backend (`validateCreateDependencyInput`, `validateCreateConnectionInput`).
+- El *preflight* de `DELETE` no necesita comprobación adicional: el método está entre los admitidos por la configuración CORS del backend (ver «CORS y origen») y la petición no lleva cabeceras propias.
 - El *preflight* CORS de `PATCH` y de `POST` con JSON se comprobó con el paquete `cors` del backend y su misma configuración (`origin: 'http://localhost:5173'`), en una aplicación aislada sin `.env` ni Neo4j: 204, `Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE` y `Access-Control-Allow-Headers: content-type`.
 
 ### Comprobación con el backend real (2026-12-06, Frontend Foundation)
@@ -202,7 +225,7 @@ No se ha modificado el backend: no había bloqueo de integración.
 
 ## Estado remoto
 
-TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]` y `['elements', 'detail', id]`.
+TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]` y `['relationships', 'connections', id]`. La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
 
 ### Consultas
 
@@ -220,6 +243,17 @@ TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'lis
 | `useUpdateElement` | `PATCH /api/elements/:id` | Ídem: detalle actualizado sin otra petición y listados invalidados. | Se invalidan el detalle y los listados (se vuelven a leer). |
 | `useChangeElementStatus` | `POST …/deactivate` \| `reactivate` | Ídem. | Ídem. |
 
+Las tres invalidan además los listados de relaciones (`['relationships']`), que muestran el nombre, el tipo y el estado de cada vecino.
+
+**Relaciones** (`features/relationships/useRelationships.js`):
+
+| Hook | Endpoint | Éxito | 404, 409 o escritura ambigua |
+|---|---|---|---|
+| `useCreateDependency`, `useDeleteDependency` | `POST`/`DELETE` de `…/dependencies` | Se invalidan las dependencias de **los dos** elementos (la relación aparece en `dependsOn` de uno y en `dependents` del otro). | Además, el detalle de ambos y los listados de elementos: el rechazo puede deberse a un cambio de estado o a un elemento que ya no existe. |
+| `useCreateConnection`, `useDeleteConnection` | `POST`/`DELETE` de `…/connections` | Se invalidan las conexiones de los dos elementos. | Ídem. |
+
+- **Sin actualizaciones optimistas:** una relación solo se muestra cuando el backend la ha aceptado; el backend podría rechazarla por ciclo, duplicado o estado.
+
 - **Listados:** se invalidan **todos** (`['elements', 'list']`), porque un cambio puede alterar filtros, orden, totales y páginas. Los visibles se vuelven a pedir al momento; los demás, al volver a mostrarse.
 - **Errores:** un 400 o un 503 no tocan la caché (no se escribió nada). Un 404, un 409 o una escritura sin respuesta sí, porque el estado mostrado puede no ser el real. En el último caso, la lectura puede adelantarse a la escritura (ver «Reconciliación de escrituras ambiguas»).
 - **Formularios:** el estado de cada formulario es local (`useState`). No hay estado global.
@@ -235,6 +269,8 @@ Tras una escritura sin respuesta, la interfaz:
    - En el alta, el aviso advierte del riesgo de duplicado: `name` no es único y el backend no tiene idempotencia entre peticiones distintas.
    - En la edición, repetir el guardado deja los mismos valores.
 5. **Conserva el formulario** con lo escrito.
+
+En las relaciones se aplica lo mismo («No se pudo confirmar si la dependencia se agregó», «…si la conexión se eliminó»…): el diálogo se cierra, se releen los listados de los dos elementos y el aviso indica que la lista puede no reflejar todavía la operación. Repetir es seguro para el grafo: un alta ya aplicada responde 409 (duplicado) y una baja ya aplicada, 404. El backend documenta que un reintento interno de `executeWrite` también puede dar esas respuestas aunque la operación se aplicara (`api-relaciones.md`, «Reintentos tras un resultado ambiguo»); por eso, tras un 404 o un 409, la interfaz muestra el mensaje y vuelve a consultar el estado real.
 
 La semántica del backend no cambia: la interfaz no puede saber cuándo termina una escritura que ya no espera.
 
@@ -309,6 +345,52 @@ No existe eliminación física (modelo 6.14): la baja es la desactivación.
 - **Resultado:** aviso de éxito o, si el backend devuelve advertencias, aviso de advertencia con su texto.
 - **Conflictos (409):** se muestra el mensaje del backend y se vuelven a leer el detalle y los listados. La interfaz pasa a reflejar el estado real (p. ej. el botón cambia a «Reactivar»).
 
+## Gestión de relaciones
+
+Área **Relaciones** del detalle de cada elemento (`features/relationships/ElementRelationships.jsx`), debajo de sus propiedades. Siempre opera sobre el elemento **persistido**.
+
+### Secciones
+
+| Sección | Contenido | Acciones |
+|---|---|---|
+| **Este elemento depende de** (`DEPENDS_ON`, icono →) | `dependsOn`: elementos que el actual necesita para funcionar. | Agregar dependencia; eliminar cada una. |
+| ↳ **Elementos que dependen de este** | `dependents`: los que se ven afectados si el actual falla. Grupo separado, con la flecha invertida. | Solo consulta: se gestionan desde el detalle del elemento dependiente, donde son «sus» dependencias. |
+| **Elementos conectados** (`CONNECTED_TO`, icono ↔) | `connections`: vecinos sin dirección. Una fila por pareja, tal como la devuelve la API. | Agregar conexión; eliminar cada una. |
+
+- Cada fila muestra el nombre (enlace a su detalle, que conserva el contexto del inventario), el tipo, la insignia de estado y el identificador (los nombres no son únicos).
+- Los vecinos **inactivos** se muestran con su estado; sus relaciones se pueden eliminar.
+- `DEPENDS_ON` y `CONNECTED_TO` usan iconos, textos y etiquetas distintos. Las dependencias se describen con «depende de»; las conexiones, con «conectado con» y «entre ambos elementos», nunca como origen y destino.
+- Cada sección tiene estado de carga, vacío («No depende de ningún elemento.», «No tiene conexiones.») y error con reintento.
+
+### Selector de elementos (`ElementPicker.jsx`)
+
+- Consulta `GET /api/elements` solo con parámetros admitidos: `status=active`, `search` (nombre, coincidencia parcial; máximo 100 caracteres, el límite del backend), `sortBy=name`, `sortOrder=asc`, `page` y `limit=10`. La búsqueda espera 300 ms tras la última tecla. No se descarga el inventario completo: se pagina con «Anteriores» y «Siguientes».
+- Solo candidatos **activos** (modelo 6.6). El elemento actual se excluye (autorrelación). Los ya relacionados aparecen deshabilitados («Ya es dependencia», «Ya conectado»).
+- Grupo de botones de opción nativos: flechas del teclado para moverse, nombre accesible con nombre, tipo y estado, y número de resultados anunciado. Estados de carga, sin resultados y error con reintento.
+- No calcula ciclos: lo decide el backend.
+
+### Alta
+
+1. «Agregar dependencia» / «Agregar conexión» abre un diálogo modal con el selector (foco en la búsqueda).
+2. Al elegir, una vista previa confirma el sentido: ««Portal Web» dependerá de «Base de datos».» o ««A» y «B» quedarán conectados.».
+3. Antes de enviar se comprueba que hay selección, que no es el elemento actual y que no hay otra petición en curso (bloqueo síncrono además del estado de la mutación).
+4. Éxito: el diálogo se cierra, el listado se vuelve a leer, se muestra la confirmación y el usuario sigue en el detalle.
+5. Rechazo (400, 404, 409, 413, 503, 500): el diálogo sigue abierto con el mensaje (los 5xx distintos de 503 usan el mensaje genérico del cliente). Tras un 404 o un 409 se releen los datos y el selector deja de ofrecer, por ejemplo, un candidato que se desactivó.
+6. Sin respuesta: ver «Reconciliación de escrituras ambiguas».
+
+### Baja
+
+- Diálogo de confirmación (`alertdialog`, foco en «Cancelar») que aclara que solo se elimina la relación y que ningún elemento se elimina ni cambia de estado. Para las conexiones: «Se eliminará la conexión entre A y B».
+- Mientras se elimina, el botón muestra «Eliminando…», el diálogo no se puede cerrar y las demás acciones de la sección quedan deshabilitadas.
+- Resultado con aviso en la sección; 404 o 409, con relectura.
+
+### Reglas de interfaz
+
+- **Escrituras:** pasan por el cliente central con el tiempo máximo de escritura (60 s) y nunca se reintentan automáticamente; una escritura sin respuesta se trata como en «Reconciliación de escrituras ambiguas».
+- **Modo edición:** mientras se edita el elemento, las relaciones se ven pero no se pueden crear ni eliminar («Guarda o cancela los cambios del elemento para gestionar sus relaciones.»).
+- **Elemento inactivo:** no se ofrecen altas (el backend las rechazaría); las bajas sí, como limpieza (modelo 6.15). Desactivar un elemento no elimina sus relaciones: siguen visibles.
+- No hay grafo interactivo ni biblioteca de grafos: la visualización global y el análisis visual de impacto son etapas posteriores.
+
 ## Variables de entorno
 
 | Variable | Obligatoria | Ejemplo | Uso |
@@ -364,7 +446,7 @@ npm test               # vitest run
 npm run test:watch
 ```
 
-9 archivos y 153 pruebas, con `fetch` simulado y sin red:
+11 archivos y 194 pruebas, con `fetch` simulado y sin red:
 
 | Archivo | Cubre |
 |---|---|
@@ -374,21 +456,25 @@ npm run test:watch
 | `features/elements/listParams.test.js` | Saneado de la URL (enteros estrictos, enumerados exactos, repetidos, desconocidos, búsqueda por puntos de código), ida y vuelta URL↔estado, reglas de página 1 y sentido predeterminado. |
 | `features/elements/elementForm.test.js` | Validación previa, normalización, cuerpos de alta y edición (solo cambios, `null` al vaciar), ausencia de longitudes inventadas; cuerpos generados aceptados por la validación real del backend. |
 | `features/elements/ElementsManagement.test.jsx` | Alta: correcta, validaciones, opcionales, 400, 409 genérico, 503, sin respuesta (no confirmada, aviso de duplicado, sin reintento), envíos duplicados, «Registrar otro», caché e inventario actualizado. Cambios sin guardar: cancelar, menú lateral (`useBlocker`), `beforeunload`. Edición: guardado de solo los cambios, cancelación, validación, 400, 404, sin respuesta (no confirmada, relectura, sin reintento), guardado en curso, elemento inactivo, edición desde la fila. Ciclo de vida: confirmación, desactivar, advertencias, reactivar, 409 con relectura, sin respuesta (no confirmada, estado releído provisional, sin reintento), acciones desde el inventario. Accesibilidad de diálogo y formulario. |
+| `services/api/relationships.test.js` | Endpoints de relaciones: rutas, métodos, cuerpos (`requiredId`, `elementId`), `DELETE` sin cuerpo y 204, validación de forma, 404 y 409 con su mensaje, escritura ambigua sin reintento; cuerpos aceptados por la validación real del backend. |
+| `features/relationships/Relationships.test.jsx` | Dependencias: listado con dirección, dependientes aparte, vacío, alta, baja, autorrelación, duplicado, ciclo, inexistente, inactivo, 503, ambiguo al crear y al eliminar, 404 al eliminar, caché de los dos extremos. Conexiones: listado desde ambos extremos, vacío, alta, baja con elemento inactivo, duplicado, autorrelación, elemento inactivo, relaciones visibles tras desactivar, ambiguo. Selector: parámetros, solo activos, exclusión del actual, carga, sin resultados, error, accesibilidad. Integración: navegación con contexto, modo edición, carga y error de listados, envíos duplicados, 500. |
 | `features/elements/ElementsPage.test.jsx` | Esqueletos, tabla y opcionales; filtros, búsqueda con espera, orden, paginación y tamaño de página; vacío, sin coincidencias, página fuera de rango; error de red con reintento, 400 y 500; detalle, 404 y 400, volver conservando filtros. |
 | `app/App.test.jsx` | Navegación, enlace activo, páginas «En desarrollo» sin llamadas a su API, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; política de reintentos. |
 | `components/common/components.test.jsx` | Paginación, estados de error y vacío, avisos (`Notice`), insignias, formato de fechas y duraciones. |
 
 ## Limitaciones conocidas
 
-- Las escrituras de la interfaz no se han ejecutado contra AuraDB (restricción de esta fase): se validan con pruebas de contrato contra la validación real del backend y con un backend simulado en las pruebas.
+- Las escrituras de la interfaz (elementos y relaciones) no se han ejecutado contra AuraDB (restricción de estas fases): se validan con pruebas de contrato contra la validación real del backend y con un backend simulado en las pruebas, que reproduce sus reglas documentadas.
 - Edición concurrente: última escritura gana (el backend no tiene control optimista). El formulario no detecta que otro usuario haya cambiado el elemento mientras se edita.
 - Escrituras ambiguas: la interfaz no puede confirmar su resultado. La relectura puede adelantarse a una escritura aún en curso, y en el alta repetir puede crear un duplicado.
-- Las advertencias de desactivar y reactivar se muestran como texto. No enlazan con incidentes ni relaciones, que aún no tienen interfaz.
+- Las advertencias de desactivar y reactivar se muestran como texto. No enlazan con incidentes (sin interfaz) ni con el área de relaciones.
+- Relaciones: los ciclos solo los detecta el backend; la interfaz no anticipa cuáles se rechazarán. La lista de un elemento puede quedar desactualizada si otro usuario cambia sus relaciones (se corrige al recargar o tras un 404/409). Los listados no se paginan (decisión del backend).
+- Las dependencias entrantes (`dependents`) son de solo consulta en el detalle del elemento requerido.
 - El comportamiento responsivo se ha revisado en CSS, no con pruebas automatizadas: jsdom no aplica media queries.
-- Relaciones, Análisis de impacto, Incidentes y Técnicos no tienen interfaz todavía.
+- La vista global de Relaciones (explorador gráfico), Análisis de impacto, Incidentes y Técnicos no tienen interfaz todavía.
 - Sin autenticación (no hay especificación).
 - El panel no muestra conteos ni métricas: el backend no expone agregados, y no se calculan a partir de listados.
 - La búsqueda distingue acentos (comportamiento del backend: «avila» no encuentra «Ávila»).
-- Sin visualización de grafo ni linter.
+- Sin visualización gráfica de la infraestructura (pendiente de una decisión arquitectónica sobre la biblioteca) ni linter.
 - La URL de la API queda fijada al construir.
 - Las pruebas usan jsdom; no hay pruebas de extremo a extremo en navegador.

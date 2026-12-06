@@ -117,9 +117,17 @@ export function listBody(items, pagination = {}) {
  * documentada en api-elementos.md: el servidor asigna id, status 'active' y
  * fechas; PATCH elimina las propiedades enviadas como null; desactivar o
  * reactivar en el estado de destino responde 409. Se usa como ruta '*'.
+ *
+ * También simula las relaciones con la semántica de api-relaciones.md:
+ * `dependencies` son pares [dependiente, requerido] y `connections`, pares sin
+ * dirección. Valida el cuerpo y las autorrelaciones (400), la existencia
+ * (404), el estado activo, los duplicados y los ciclos (409), y lista los
+ * vecinos (incluidos los inactivos) ordenados por nombre sin mayúsculas e id.
  */
-export function createElementsBackend(initial = []) {
+export function createElementsBackend(initial = [], { dependencies = [], connections = [] } = {}) {
   const items = initial.map((e) => ({ ...e }));
+  const deps = dependencies.map(([a, b]) => [a, b]);
+  const conns = connections.map(([a, b]) => [a, b]);
   let seq = 0;
   const stamp = () => `2026-12-06T12:00:${String(++seq % 60).padStart(2, '0')}.000000000Z`;
   const notFound = () => jsonResponse(404, { status: 'error', message: 'Elemento no encontrado.' });
@@ -131,8 +139,15 @@ export function createElementsBackend(initial = []) {
     const [, , id, action] = parts;
 
     if (!id && method === 'GET') {
-      const status = url.searchParams.get('status');
-      return jsonResponse(200, listBody(items.filter((e) => !status || e.status === status)));
+      // Filtros status y search (nombre, sin mayúsculas), orden por nombre y paginación, como el backend.
+      const q = url.searchParams;
+      const status = q.get('status');
+      const search = q.get('search')?.toLowerCase();
+      let found = items.filter((e) => (!status || e.status === status) && (!search || e.name.toLowerCase().includes(search)));
+      if (q.get('sortBy') === 'name') found = [...found].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id));
+      const limit = Number(q.get('limit') ?? 20);
+      const page = Number(q.get('page') ?? 1);
+      return jsonResponse(200, listBody(found.slice((page - 1) * limit, page * limit), { limit, page, total: found.length }));
     }
     if (!id && method === 'POST') {
       const body = JSON.parse(init.body);
@@ -143,6 +158,7 @@ export function createElementsBackend(initial = []) {
     }
     const target = items.find((e) => e.id === id);
     if (!target) return notFound();
+    if (action === 'dependencies' || action === 'connections') return relationships(method, target, action, parts[4], init);
     if (!action && method === 'GET') return jsonResponse(200, { status: 'ok', data: target });
     if (!action && method === 'PATCH') {
       for (const [k, v] of Object.entries(JSON.parse(init.body))) {
@@ -163,7 +179,62 @@ export function createElementsBackend(initial = []) {
     }
     return jsonResponse(404, { status: 'error', message: 'Recurso no encontrado.' });
   };
-  return { items, handler };
+  const error = (status, message) => jsonResponse(status, { status: 'error', message });
+  const neighbor = (e) => ({ name: e.name, id: e.id, kind: e.kind, status: e.status });
+  const byName = (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id);
+  const find = (id) => items.find((e) => e.id === id);
+  const neighbors = (ids) => ids.map(find).map(neighbor).sort(byName);
+  const connected = (a, b) => conns.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const reaches = (from, to, seen = new Set()) => {
+    if (from === to) return true;
+    seen.add(from);
+    return deps.some(([x, y]) => x === from && !seen.has(y) && reaches(y, to, seen));
+  };
+
+  function relationships(method, target, collection, otherId, init) {
+    const isDep = collection === 'dependencies';
+    if (method === 'GET' && otherId === undefined) {
+      const data = isDep
+        ? { elementId: target.id, dependsOn: neighbors(deps.filter(([a]) => a === target.id).map(([, b]) => b)), dependents: neighbors(deps.filter(([, b]) => b === target.id).map(([a]) => a)) }
+        : { elementId: target.id, connections: neighbors(conns.filter(([a, b]) => a === target.id || b === target.id).map(([a, b]) => (a === target.id ? b : a))) };
+      return jsonResponse(200, { status: 'ok', data });
+    }
+    const field = isDep ? 'requiredId' : 'elementId';
+    if (method === 'POST' && otherId === undefined) {
+      const body = JSON.parse(init.body ?? '{}');
+      const keys = Object.keys(body);
+      if (keys.length !== 1 || typeof body[field] !== 'string' || body[field] === '') {
+        return error(400, `Datos de ${isDep ? 'la dependencia' : 'la conexión'} no válidos: ${field} es obligatorio.`);
+      }
+      const other = body[field].toLowerCase();
+      if (other === target.id) return error(400, isDep ? 'Un elemento no puede depender de sí mismo.' : 'Un elemento no puede conectarse consigo mismo.');
+      const found = find(other);
+      if (!found) return error(404, isDep ? 'El elemento requerido no existe.' : 'El elemento a conectar no existe.');
+      if (target.status !== 'active') return error(409, isDep ? 'El elemento dependiente está inactivo y no admite dependencias nuevas.' : 'El elemento está inactivo y no admite conexiones nuevas.');
+      if (found.status !== 'active') return error(409, isDep ? 'El elemento requerido está inactivo y no admite dependencias nuevas.' : 'El elemento a conectar está inactivo y no admite conexiones nuevas.');
+      if (isDep) {
+        if (deps.some(([a, b]) => a === target.id && b === other)) return error(409, 'La dependencia ya existe.');
+        if (reaches(other, target.id)) return error(409, 'No se puede crear la dependencia: generaría un ciclo de dependencias (DEPENDS_ON).');
+        deps.push([target.id, other]);
+        return jsonResponse(201, { status: 'ok', data: { dependentId: target.id, requiredId: other } });
+      }
+      if (connected(target.id, other)) return error(409, 'Los elementos ya están conectados.');
+      conns.push(target.id < other ? [target.id, other] : [other, target.id]);
+      return jsonResponse(201, { status: 'ok', data: { elementId: target.id, connectedElementId: other } });
+    }
+    if (method === 'DELETE' && otherId !== undefined) {
+      if (init.body !== undefined) return error(400, 'El cuerpo de la solicitud debe estar vacío.');
+      if (!find(otherId)) return error(404, isDep ? 'El elemento requerido no existe.' : 'El elemento a conectar no existe.');
+      const list = isDep ? deps : conns;
+      const i = list.findIndex(([a, b]) => (a === target.id && b === otherId) || (!isDep && a === otherId && b === target.id));
+      if (i === -1) return error(404, isDep ? 'La dependencia no existe.' : 'La conexión no existe.');
+      list.splice(i, 1);
+      return new Response(null, { status: 204 });
+    }
+    return error(404, 'Recurso no encontrado.');
+  }
+
+  return { items, deps, conns, handler };
 }
 
 /** Promesa controlable desde la prueba (respuestas que tardan). */

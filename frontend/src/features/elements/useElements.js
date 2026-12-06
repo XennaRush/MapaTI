@@ -10,6 +10,9 @@ export const elementKeys = Object.freeze({
   detail: (id) => ['elements', 'detail', id],
 });
 
+/** Prefijo de las claves de relaciones (relationshipKeys.all; aquí para no crear un import circular). */
+const RELATIONSHIPS_KEY = ['relationships'];
+
 /**
  * GET /api/elements. Mientras llega una página nueva se conserva la anterior
  * (placeholderData) para que la tabla no parpadee al paginar o filtrar.
@@ -36,7 +39,8 @@ export function useElement(id) {
  * Mutaciones. Política de caché común:
  * - Éxito: el elemento devuelto por el backend se escribe en la caché del
  *   detalle (sin otra petición) y se invalidan TODOS los listados, porque el
- *   cambio puede alterar filtros, orden, totales y páginas.
+ *   cambio puede alterar filtros, orden, totales y páginas, y los listados de
+ *   relaciones, que muestran el nombre, el tipo y el estado de cada vecino.
  * - 404, 409 o escritura ambigua (sin respuesta): el estado mostrado puede no
  *   ser el real, así que se invalidan el detalle y los listados para volver a
  *   leerlos del backend.
@@ -54,6 +58,8 @@ function refreshAfterUncertainError(queryClient, error, id) {
 function storeElement(queryClient, element) {
   queryClient.setQueryData(elementKeys.detail(element.id), element);
   queryClient.invalidateQueries({ queryKey: elementKeys.lists });
+  // Los listados de relaciones de otros elementos muestran su nombre, tipo y estado.
+  queryClient.invalidateQueries({ queryKey: RELATIONSHIPS_KEY });
 }
 
 /** POST /api/elements. */
