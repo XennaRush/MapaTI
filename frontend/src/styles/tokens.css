@@ -1,0 +1,68 @@
+/*
+ * Identidad visual de MapaTI: variables de diseño.
+ *
+ * Base sobria (azul marino profundo y grises fríos) con un único acento
+ * verde azulado que representa la conectividad del grafo. Los colores de
+ * estado se reservan para estados reales (activo, inactivo, error).
+ */
+:root {
+  /* Marca */
+  --color-navy-950: #0a1622;
+  --color-navy-900: #0d1b2a;
+  --color-navy-800: #15283b;
+  --color-navy-700: #1f3a52;
+  --color-accent: #1f9d8f;
+  --color-accent-strong: #167a6f;
+  --color-accent-soft: #e3f4f1;
+
+  /* Superficies y texto */
+  --color-bg: #f3f5f8;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-border: #dde3ea;
+  --color-border-strong: #c5cfd9;
+  --color-text: #13202d;
+  --color-text-muted: #5b6b7b;
+  --color-text-subtle: #8293a3;
+  --color-text-inverse: #e8eef4;
+  --color-text-inverse-muted: #93a7ba;
+
+  /* Estados */
+  --color-success: #1d8a4e;
+  --color-success-soft: #e4f5ea;
+  --color-neutral: #5f6f7f;
+  --color-neutral-soft: #eceff3;
+  --color-danger: #c2412d;
+  --color-danger-soft: #fbe9e6;
+  --color-warning: #a86206;
+  --color-warning-soft: #fdf1df;
+
+  /* Tipografía (fuentes del sistema: sin descargas externas) */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+
+  /* Espaciado, radios y sombras */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --shadow-card: 0 1px 2px rgba(13, 27, 42, 0.06), 0 1px 1px rgba(13, 27, 42, 0.04);
+  --focus-ring: 0 0 0 3px rgba(31, 157, 143, 0.35);
+
+  /* Estructura */
+  --sidebar-width: 232px;
+  --sidebar-width-compact: 68px;
+  --topbar-height: 56px;
+}

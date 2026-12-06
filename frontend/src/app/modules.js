@@ -1,0 +1,61 @@
+/**
+ * Módulos de MapaTI en la navegación. `available` indica si la interfaz ya
+ * existe; los no disponibles solo muestran una página informativa, sin datos.
+ * `apiDoc` señala la documentación del backend, que sí está implementado.
+ */
+export const MODULES = Object.freeze([
+  {
+    key: 'dashboard',
+    path: '/',
+    label: 'Panel',
+    icon: 'dashboard',
+    available: true,
+    summary: 'Estado del backend y de la conexión con Neo4j.',
+  },
+  {
+    key: 'elements',
+    path: '/elements',
+    label: 'Elementos',
+    icon: 'elements',
+    available: true,
+    summary: 'Consulta de los elementos de infraestructura: búsqueda, filtros, orden y paginación.',
+  },
+  {
+    key: 'relationships',
+    path: '/relationships',
+    label: 'Relaciones',
+    icon: 'relationships',
+    available: false,
+    summary: 'Dependencias (DEPENDS_ON) y conexiones (CONNECTED_TO) entre elementos.',
+    apiDoc: 'docs/arquitectura/api-relaciones.md',
+  },
+  {
+    key: 'impact',
+    path: '/impact',
+    label: 'Análisis de impacto',
+    icon: 'impact',
+    available: false,
+    summary: 'Elementos que dependen, directa o indirectamente, de un elemento que falla.',
+    apiDoc: 'docs/arquitectura/api-impacto.md',
+  },
+  {
+    key: 'incidents',
+    path: '/incidents',
+    label: 'Incidentes',
+    icon: 'incidents',
+    available: false,
+    summary: 'Registro de incidentes sobre elementos, ciclo de vida y asignación de técnicos.',
+    apiDoc: 'docs/arquitectura/api-incidentes.md',
+  },
+  {
+    key: 'technicians',
+    path: '/technicians',
+    label: 'Técnicos',
+    icon: 'technicians',
+    available: false,
+    summary: 'Registro, consulta, desactivación y reactivación de técnicos.',
+    apiDoc: 'docs/arquitectura/api-tecnicos.md',
+  },
+]);
+
+export const moduleByKey = (key) => MODULES.find((m) => m.key === key);
