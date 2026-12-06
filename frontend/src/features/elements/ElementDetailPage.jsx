@@ -7,6 +7,7 @@ import { ElementStatusBadge } from '../../components/common/StatusBadge.jsx';
 import { ErrorState, Skeleton } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { formatDateTime, kindLabel } from '../../utils/format.js';
+import { ElementRelationships } from '../relationships/ElementRelationships.jsx';
 import { ElementForm } from './ElementForm.jsx';
 import { buildUpdatePayload, formValuesFromElement } from './elementForm.js';
 import { useElement, useUpdateElement } from './useElements.js';
@@ -15,8 +16,8 @@ import styles from './elements.module.css';
 
 /**
  * Detalle de un elemento (GET /api/elements/:id) con edición (PATCH) y ciclo
- * de vida (deactivate / reactivate). Las relaciones, incidentes e impacto se
- * incorporarán con sus módulos.
+ * de vida (deactivate / reactivate) y el área «Relaciones» (dependencias y
+ * conexiones). Los incidentes y el análisis de impacto se incorporarán con sus módulos.
  */
 export function ElementDetailPage() {
   const { id } = useParams();
@@ -50,13 +51,13 @@ export function ElementDetailPage() {
       )}
       {query.isSuccess && (
         // La clave reinicia el modo edición y los avisos al cambiar de elemento.
-        <ElementDetail key={query.data.id} element={query.data} startEditing={location.state?.edit === true} />
+        <ElementDetail key={query.data.id} element={query.data} startEditing={location.state?.edit === true} fromSearch={fromSearch} />
       )}
     </>
   );
 }
 
-function ElementDetail({ element, startEditing }) {
+function ElementDetail({ element, startEditing, fromSearch }) {
   // Al editar se fija la versión de partida: los cambios se calculan sobre lo que el usuario vio.
   const [editBase, setEditBase] = useState(startEditing ? element : null);
   const [notice, setNotice] = useState(null);
@@ -156,12 +157,13 @@ function ElementDetail({ element, startEditing }) {
             </dl>
           )}
         </section>
+
+        <ElementRelationships element={element} locked={editing} fromSearch={fromSearch} />
       </div>
 
       <aside className={`${common.card} ${styles.detailCard}`} aria-label="Próximas secciones">
         <h2 className={styles.sectionTitle}>Próximamente en esta vista</h2>
         <ul className={styles.upcoming}>
-          <li><Icon name="relationships" /><span><strong>Relaciones</strong>Dependencias y conexiones del elemento.</span></li>
           <li><Icon name="impact" /><span><strong>Análisis de impacto</strong>Elementos afectados si este elemento falla.</span></li>
           <li><Icon name="incidents" /><span><strong>Incidentes</strong>Incidentes registrados sobre el elemento.</span></li>
         </ul>

@@ -20,6 +20,8 @@ const PATHS = {
   server: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 7h8M8 11h8M8 17h.01" /></>,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  arrowRight: <path d="M5 12h14m-6-6 6 6-6 6" />,
+  arrowsLeftRight: <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" />,
 };
 
 export function Icon({ name, size = 18, title, className }) {
