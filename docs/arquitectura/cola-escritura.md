@@ -56,7 +56,11 @@ Esta tarea solo documenta los valores actuales; ajustar `maxTransactionRetryTime
 
 Ambas heredan de `WriteQueueError`, así que un controlador puede distinguirlas con `instanceof` o por `code`. Sus mensajes son genéricos y no contienen datos de la operación.
 
-## Uso desde un servicio (patrón de ejemplo; integración real en `element.service.js`)
+## Uso desde un servicio
+
+Los servicios no repiten este patrón: usan el helper común `createRunWrite({ openSession, writeQueue, tag })` de `backend/src/infrastructure/run-write.js`, que devuelve `runWrite(work)` y aplica los pasos 2 a 5 (cola → `withSession` → una transacción `executeWrite` con `timeout` → cierre y liberación). Lo usan `element.service.js` y `relationship.service.js`, con la cola global y el driver compartido que les pasa `app.js`. Si el cierre de la sesión falla, se conservan el resultado o el error de la operación y solo se registra el código del fallo.
+
+Patrón equivalente, desarrollado (referencia):
 
 ```js
 import { getDatabaseName, getDriver } from '../config/neo4j.js';
@@ -104,6 +108,13 @@ Comportamiento de las escrituras actuales de `Element` (`backend/src/services/el
 | `POST /api/elements` (`createElement`) | El UUID se genera una vez, **fuera** de la función transaccional; todos los reintentos internos usan el mismo. `MERGE (e:Element {id: $id}) ON CREATE SET …`, sin `ON MATCH SET`. | El `MERGE` encuentra el nodo y lo devuelve sin modificarlo. | Idempotente | Idempotente: no duplica el nodo ni cambia sus fechas; responde **201** con el mismo elemento. |
 | `PATCH /api/elements/:id` | `SET e += $changes, e.updatedAt = datetime()` con los mismos parámetros. | Vuelve a aplicar los mismos valores y genera **otro** `updatedAt`. | Idempotente | **No** idempotente: `updatedAt` cambia de nuevo; responde **200** con el valor nuevo. |
 | `POST …/deactivate`, `POST …/reactivate` | Lectura del estado y transición protegida por el estado de origen. | La lectura encuentra el elemento ya en el estado de destino y la transición no se aplica otra vez. | Idempotente: el estado final es el pedido | **No** idempotente en la respuesta: responde **409** aunque la transición se aplicó. El cliente puede comprobar el estado real con `GET /api/elements/:id`. |
+
+Escrituras de relaciones (`backend/src/services/relationship.service.js`; detalle en `api-relaciones.md`):
+
+| Operación | Mecanismo | Si el intento anterior se confirmó | Estado final | Respuesta |
+|---|---|---|---|---|
+| `POST …/dependencies`, `POST …/connections` | Comprobación de duplicado y `MERGE` solo de la relación. | El reintento encuentra la relación. | Idempotente: una sola relación | **No** idempotente: responde **409** (duplicado) aunque la creación se aplicó. |
+| `DELETE …/dependencies/:requiredId`, `DELETE …/connections/:otherId` | `MATCH … DELETE r` y conteo de eliminadas. | El reintento no encuentra la relación. | Idempotente: relación eliminada | **No** idempotente: responde **404** aunque la eliminación se aplicó. |
 
 Las escrituras futuras deben documentar su comportamiento de la misma forma. Cuando un duplicado o una repetición sí causarían daño (por ejemplo, crear dos veces una entidad), deben ser idempotentes con un identificador generado fuera de la función transaccional y `MERGE … ON CREATE SET`.
 
