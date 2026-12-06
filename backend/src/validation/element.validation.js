@@ -52,7 +52,8 @@ export const EMPTY_BODY_MESSAGE = 'Esta operación no admite datos en el cuerpo 
 /** UUID canónico 8-4-4-4-12 en hexadecimal (cualquier versión). */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function isPlainObject(value) {
+/** Objeto JSON (no null ni array). Compartido con validation/relationship.validation.js. */
+export function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 

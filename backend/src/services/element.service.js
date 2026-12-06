@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ConflictError, NotFoundError } from '../errors/http-errors.js';
 import { withSession } from '../infrastructure/neo4j-session.js';
-import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS } from '../infrastructure/write-queue.js';
+import { createRunWrite } from '../infrastructure/run-write.js';
 import * as elementRepository from '../repositories/element.repository.js';
 import {
   validateCreateElementInput,
@@ -33,21 +33,11 @@ export function createElementService({ openSession, writeQueue, repository = ele
   }
 
   /**
-   * Infraestructura común de todas las escrituras (6.9): turno en la cola global,
-   * sesión del driver compartido cerrada siempre (withSession) y una única
-   * transacción executeWrite con tiempo máximo. `work(tx)` contiene las lecturas
-   * de comprobación y la escritura; si lanza un error, el driver revierte la
-   * transacción y propaga ese error (solo reintenta errores transitorios de Neo4j).
+   * Infraestructura común de todas las escrituras (6.9), compartida con los demás
+   * servicios: infrastructure/run-write.js (cola global, sesión cerrada siempre y
+   * una única transacción executeWrite con tiempo máximo).
    */
-  function runWrite(work) {
-    return writeQueue.enqueue(() =>
-      withSession(
-        openSession,
-        (session) => session.executeWrite(work, { timeout: NEO4J_WRITE_TRANSACTION_TIMEOUT_MS }),
-        { tag: LOG_TAG },
-      ),
-    );
-  }
+  const runWrite = createRunWrite({ openSession, writeQueue, tag: LOG_TAG });
 
   /**
    * Registra un elemento (modelo v0.3, 6.9):

@@ -153,7 +153,7 @@ En una sola sesión y una sola transacción de lectura (`executeRead`):
 
 ## Escrituras: infraestructura común
 
-Todas las escrituras (`POST`, `PATCH`, `deactivate` y `reactivate`) usan el mismo camino privado del servicio, `runWrite`:
+Todas las escrituras (`POST`, `PATCH`, `deactivate` y `reactivate`) usan el mismo camino, `runWrite`, creado con `createRunWrite` (`backend/src/infrastructure/run-write.js`) y compartido con las escrituras de relaciones (`docs/arquitectura/api-relaciones.md`):
 
 1. Validación local (UUID, cuerpo), **fuera** de la cola. Error → **400** sin ocupar la cola ni abrir sesión.
 2. Turno en la cola global de escritura. Cola llena o espera agotada → **503** (`WRITE_QUEUE_FULL` / `WRITE_QUEUE_TIMEOUT`).
