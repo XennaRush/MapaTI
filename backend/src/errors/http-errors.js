@@ -26,3 +26,10 @@ export class NotFoundError extends HttpError {
     super(404, message);
   }
 }
+
+/** La operación no es compatible con el estado actual del recurso (409). */
+export class ConflictError extends HttpError {
+  constructor(message) {
+    super(409, message);
+  }
+}

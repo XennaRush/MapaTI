@@ -90,13 +90,82 @@ const LIST_ELEMENTS = Object.freeze(Object.fromEntries(
     Object.keys(SORT_DIRECTIONS).map((sortOrder) => [`${sortBy}:${sortOrder}`, buildListQuery(sortBy, sortOrder)])),
 ));
 
+/**
+ * Edición de propiedades (6.12). $changes solo contiene propiedades editables
+ * (la validación lo garantiza). En `SET e += $changes`, una clave con valor null
+ * ELIMINA la propiedad: así se borran description y location sin almacenar null.
+ * No toca status, createdAt ni relaciones; updatedAt se genera con datetime().
+ */
+const UPDATE_ELEMENT = `
+MATCH (e:Element {id: $id})
+SET e += $changes, e.updatedAt = datetime()
+RETURN e
+`;
+
+/**
+ * Estado previo a la desactivación, leído dentro de la transacción de escritura
+ * (6.13): status e incidentes pendientes (open o in_progress) asociados mediante
+ * OCCURRED_ON. Solo lectura: los incidentes no se modifican.
+ */
+const GET_DEACTIVATION_STATE = `
+MATCH (e:Element {id: $id})
+RETURN e.status AS status,
+       COUNT {
+         (i:Incident)-[:OCCURRED_ON]->(e)
+         WHERE i.status IN ['open', 'in_progress']
+       } AS pendingIncidents
+`;
+
+/**
+ * Estado previo a la reactivación (6.13): status, pertenencia a un ciclo de
+ * DEPENDS_ON (sin límite de longitud ni filtro de estado, 6.3) y relaciones
+ * conservadas. CONNECTED_TO se cuenta sin dirección. Solo lectura.
+ */
+const GET_REACTIVATION_STATE = `
+MATCH (e:Element {id: $id})
+RETURN e.status AS status,
+       EXISTS { MATCH (e)-[:DEPENDS_ON*1..]->(e) } AS inCycle,
+       COUNT { (e)-[:DEPENDS_ON]->() } AS dependsOnOutgoing,
+       COUNT { ()-[:DEPENDS_ON]->(e) } AS dependsOnIncoming,
+       COUNT { (e)-[:CONNECTED_TO]-() } AS connectedTo
+`;
+
+/**
+ * Transiciones protegidas (6.13). El WHERE sobre el estado de origen impide
+ * aplicar la transición si el estado cambió después de leerlo: sin filas, no se
+ * escribe nada. Solo cambian status y updatedAt; las relaciones se conservan.
+ */
+const DEACTIVATE_ELEMENT = `
+MATCH (e:Element {id: $id})
+WHERE e.status = 'active'
+SET e.status = 'inactive', e.updatedAt = datetime()
+RETURN e
+`;
+
+const REACTIVATE_ELEMENT = `
+MATCH (e:Element {id: $id})
+WHERE e.status = 'inactive'
+SET e.status = 'active', e.updatedAt = datetime()
+RETURN e
+`;
+
 /** Texto exacto de las consultas, expuesto para que las pruebas lo inspeccionen. */
 export const ELEMENT_QUERIES = Object.freeze({
   CREATE_ELEMENT,
   FIND_ELEMENT_BY_ID,
   COUNT_ELEMENTS,
   LIST_ELEMENTS,
+  UPDATE_ELEMENT,
+  GET_DEACTIVATION_STATE,
+  GET_REACTIVATION_STATE,
+  DEACTIVATE_ELEMENT,
+  REACTIVATE_ELEMENT,
 });
+
+/** Acepta un Integer de Neo4j o un number (independiente de disableLosslessIntegers). */
+function toNumber(value) {
+  return neo4j.isInt(value) ? value.toNumber() : value;
+}
 
 function serializeDateTime(value) {
   return neo4j.isDateTime(value) ? value.toString() : null;
@@ -144,9 +213,7 @@ function filterParams({ kind = null, status = null, search = null }) {
  */
 export async function countElements(tx, filters) {
   const result = await tx.run(COUNT_ELEMENTS, filterParams(filters));
-  const total = result.records[0].get('total');
-  // Independiente de disableLosslessIntegers: acepta Integer de Neo4j o number.
-  return neo4j.isInt(total) ? total.toNumber() : total;
+  return toNumber(result.records[0].get('total'));
 }
 
 /**
@@ -167,4 +234,56 @@ export async function listElements(tx, { sortBy, sortOrder, skip, limit, ...filt
     limit: neo4j.int(limit),
   });
   return result.records.map((record) => toElement(record.get('e')));
+}
+
+/** Primer nodo `e` del resultado serializado, o null si la consulta no devolvió filas. */
+function firstElementOrNull(result) {
+  return result.records.length > 0 ? toElement(result.records[0].get('e')) : null;
+}
+
+/**
+ * Aplica la edición. $changes llega ya validado: solo name, kind, description o
+ * location; null en un opcional significa eliminarlo.
+ * @returns {Promise<object|null>} el elemento actualizado o null si no existe.
+ */
+export async function updateElement(tx, id, changes) {
+  return firstElementOrNull(await tx.run(UPDATE_ELEMENT, { id, changes }));
+}
+
+/** @returns {Promise<{ status: string, pendingIncidents: number }|null>} null si no existe. */
+export async function getDeactivationState(tx, id) {
+  const result = await tx.run(GET_DEACTIVATION_STATE, { id });
+  if (result.records.length === 0) return null;
+  const record = result.records[0];
+  return {
+    status: record.get('status'),
+    pendingIncidents: toNumber(record.get('pendingIncidents')),
+  };
+}
+
+/**
+ * @returns {Promise<{ status: string, inCycle: boolean, dependsOnOutgoing: number,
+ *                     dependsOnIncoming: number, connectedTo: number }|null>} null si no existe.
+ */
+export async function getReactivationState(tx, id) {
+  const result = await tx.run(GET_REACTIVATION_STATE, { id });
+  if (result.records.length === 0) return null;
+  const record = result.records[0];
+  return {
+    status: record.get('status'),
+    inCycle: record.get('inCycle'),
+    dependsOnOutgoing: toNumber(record.get('dependsOnOutgoing')),
+    dependsOnIncoming: toNumber(record.get('dependsOnIncoming')),
+    connectedTo: toNumber(record.get('connectedTo')),
+  };
+}
+
+/** @returns {Promise<object|null>} el elemento desactivado, o null si no estaba 'active' (o no existe). */
+export async function deactivateElement(tx, id) {
+  return firstElementOrNull(await tx.run(DEACTIVATE_ELEMENT, { id }));
+}
+
+/** @returns {Promise<object|null>} el elemento reactivado, o null si no estaba 'inactive' (o no existe). */
+export async function reactivateElement(tx, id) {
+  return firstElementOrNull(await tx.run(REACTIVATE_ELEMENT, { id }));
 }

@@ -56,7 +56,7 @@ Esta tarea solo documenta los valores actuales; ajustar `maxTransactionRetryTime
 
 Ambas heredan de `WriteQueueError`, así que un controlador puede distinguirlas con `instanceof` o por `code`. Sus mensajes son genéricos y no contienen datos de la operación.
 
-## Uso desde un servicio (previsto, aún no conectado)
+## Uso desde un servicio (patrón de ejemplo; integración real en `element.service.js`)
 
 ```js
 import { getDatabaseName, getDriver } from '../config/neo4j.js';
@@ -88,7 +88,24 @@ Reglas:
 - Toda comprobación que dependa del estado del grafo se hace (o se **repite**) **dentro** de la transacción, aunque se haya consultado antes fuera de la cola.
 - Las escrituras de varios pasos (por ejemplo, reasignar un técnico) van en una única transacción.
 - `executeWrite` puede reintentar ante errores transitorios; la cola permanece ocupada durante los reintentos (ver «Tiempos»).
-- Como un reintento puede repetir una transacción que en realidad ya se confirmó, la escritura debe ser idempotente: generar los identificadores **fuera** de la función transaccional y usar `MERGE … ON CREATE SET` por ese identificador (ejemplo real: `backend/src/repositories/element.repository.js`).
+- Un reintento puede repetir una transacción que en realidad ya se confirmó (la confirmación se perdió). Cada escritura debe definir qué ocurre en ese caso (ver «Reintentos tras un resultado ambiguo»).
+
+### Reintentos tras un resultado ambiguo
+
+Conviene distinguir dos niveles de idempotencia:
+
+- **De las propiedades de negocio:** repetir la operación deja los datos que eligió el usuario (nombre, tipo, estado…) igual que tras la primera ejecución.
+- **Del estado completo y de la respuesta:** repetir la operación deja el nodo exactamente igual, incluidas las propiedades que genera el servidor (como `updatedAt`), y devuelve la misma respuesta.
+
+Comportamiento de las escrituras actuales de `Element` (`backend/src/services/element.service.js` y `backend/src/repositories/element.repository.js`):
+
+| Operación | Mecanismo | Si el intento anterior se confirmó | Propiedades de negocio | Estado completo y respuesta |
+|---|---|---|---|---|
+| `POST /api/elements` (`createElement`) | El UUID se genera una vez, **fuera** de la función transaccional; todos los reintentos internos usan el mismo. `MERGE (e:Element {id: $id}) ON CREATE SET …`, sin `ON MATCH SET`. | El `MERGE` encuentra el nodo y lo devuelve sin modificarlo. | Idempotente | Idempotente: no duplica el nodo ni cambia sus fechas; responde **201** con el mismo elemento. |
+| `PATCH /api/elements/:id` | `SET e += $changes, e.updatedAt = datetime()` con los mismos parámetros. | Vuelve a aplicar los mismos valores y genera **otro** `updatedAt`. | Idempotente | **No** idempotente: `updatedAt` cambia de nuevo; responde **200** con el valor nuevo. |
+| `POST …/deactivate`, `POST …/reactivate` | Lectura del estado y transición protegida por el estado de origen. | La lectura encuentra el elemento ya en el estado de destino y la transición no se aplica otra vez. | Idempotente: el estado final es el pedido | **No** idempotente en la respuesta: responde **409** aunque la transición se aplicó. El cliente puede comprobar el estado real con `GET /api/elements/:id`. |
+
+Las escrituras futuras deben documentar su comportamiento de la misma forma. Cuando un duplicado o una repetición sí causarían daño (por ejemplo, crear dos veces una entidad), deben ser idempotentes con un identificador generado fuera de la función transaccional y `MERGE … ON CREATE SET`.
 
 ## Limitaciones
 

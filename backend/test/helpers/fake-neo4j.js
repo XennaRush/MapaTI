@@ -124,3 +124,18 @@ export function createElementStore(initial = []) {
   };
   return { nodes, onRun };
 }
+
+/**
+ * onRun que responde según el texto EXACTO de cada consulta, con funciones que
+ * la prueba define: `{ [query]: (params) => rows }`. Una consulta sin respuesta
+ * definida es un error. No interpreta Cypher: las filas que devuelve son datos
+ * de entrada fijados por la prueba, no lo que Neo4j calcularía.
+ */
+export function scriptedQueries(handlers) {
+  const byQuery = new Map(Object.entries(handlers));
+  return (query, params) => {
+    const handler = byQuery.get(query);
+    if (!handler) throw new Error('Doble de prueba: consulta no esperada.');
+    return handler(params);
+  };
+}

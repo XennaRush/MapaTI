@@ -8,7 +8,9 @@ import {
   ELEMENT_STATUSES,
   validateCreateElementInput,
   validateElementId,
+  validateEmptyBody,
   validateListElementsQuery,
+  validateUpdateElementInput,
 } from '../../src/validation/element.validation.js';
 
 /** Comprueba que lanza ValidationError (400) cuyo mensaje contiene el fragmento. */
@@ -288,5 +290,126 @@ describe('validateListElementsQuery', () => {
       () => validateListElementsQuery(q({ foo: '1', page: '0', status: 'x' })),
       /parámetros no reconocidos: foo.*page debe ser un entero positivo.*status debe ser uno de/,
     );
+  });
+});
+
+describe('validateUpdateElementInput', () => {
+  it('devuelve solo los campos enviados, recortados', () => {
+    assert.deepEqual(validateUpdateElementInput({ name: '  SRV-02 ' }), { name: 'SRV-02' });
+    assert.deepEqual(validateUpdateElementInput({ kind: 'router' }), { kind: 'router' });
+    assert.deepEqual(
+      validateUpdateElementInput({ name: 'A', kind: 'server', description: ' Web ', location: ' Rack 1 ' }),
+      { name: 'A', kind: 'server', description: 'Web', location: 'Rack 1' },
+    );
+  });
+
+  it('acepta todos los kind del catálogo del modelo v0.3', () => {
+    for (const kind of ELEMENT_KINDS) {
+      assert.deepEqual(validateUpdateElementInput({ kind }), { kind });
+    }
+  });
+
+  it('los campos ausentes no aparecen en los cambios (permanecen sin cambios)', () => {
+    const changes = validateUpdateElementInput({ location: 'Sala 4' });
+    assert.deepEqual(Object.keys(changes), ['location']);
+  });
+
+  describe('eliminación de opcionales', () => {
+    for (const [caso, value] of [['null', null], ['cadena vacía', ''], ['solo espacios', '  \t ']]) {
+      it(`description y location con ${caso} se convierten en null (eliminar la propiedad)`, () => {
+        assert.deepEqual(
+          validateUpdateElementInput({ description: value, location: value }),
+          { description: null, location: null },
+        );
+      });
+    }
+  });
+
+  it('rechaza opcionales que no son texto', () => {
+    for (const value of [1, true, {}, []]) {
+      assertInvalid(() => validateUpdateElementInput({ description: value }), /description debe ser texto/);
+      assertInvalid(() => validateUpdateElementInput({ location: value }), /location debe ser texto/);
+    }
+  });
+
+  describe('name', () => {
+    for (const [caso, value, fragment] of [
+      ['null', null, /name no puede ser null/],
+      ['vacío', '', /name no puede estar vacío/],
+      ['en blanco', '   ', /name no puede estar vacío/],
+      ['número', 5, /name debe ser texto/],
+      ['objeto', { a: 1 }, /name debe ser texto/],
+    ]) {
+      it(`rechaza name ${caso}`, () => {
+        assertInvalid(() => validateUpdateElementInput({ name: value }), fragment);
+      });
+    }
+  });
+
+  describe('kind', () => {
+    for (const [caso, value, fragment] of [
+      ['null', null, /kind no puede ser null/],
+      ['vacío', '', /kind no puede estar vacío/],
+      ['en blanco', '  ', /kind no puede estar vacío/],
+      ['fuera del catálogo', 'printer', /kind debe ser uno de/],
+      ['en mayúsculas', 'Server', /kind debe ser uno de/],
+      ['con espacios', ' server ', /kind debe ser uno de/],
+      ['número', 1, /kind debe ser uno de/],
+    ]) {
+      it(`rechaza kind ${caso}`, () => {
+        assertInvalid(() => validateUpdateElementInput({ kind: value }), fragment);
+      });
+    }
+  });
+
+  describe('propiedades inmutables, gestionadas por el servidor o por operaciones específicas', () => {
+    for (const field of ['id', 'status', 'createdAt', 'updatedAt']) {
+      it(`rechaza ${field}, aunque vaya con un campo editable válido`, () => {
+        assertInvalid(
+          () => validateUpdateElementInput({ name: 'A', [field]: field === 'status' ? 'active' : 'x' }),
+          new RegExp(`no se permite modificar ${field}`),
+        );
+      });
+    }
+  });
+
+  it('rechaza campos no reconocidos', () => {
+    assertInvalid(() => validateUpdateElementInput({ name: 'A', color: 'rojo' }), /campos no reconocidos: color/);
+  });
+
+  it('rechaza un objeto vacío o sin campos editables', () => {
+    assertInvalid(() => validateUpdateElementInput({}), /debe incluir al menos uno de: name, kind, description, location/);
+    assertInvalid(() => validateUpdateElementInput({ status: 'inactive' }), /debe incluir al menos uno de/);
+  });
+
+  it('rechaza cuerpos que no son objetos', () => {
+    for (const body of [undefined, null, 'texto', 3, [], [{ name: 'A' }]]) {
+      assertInvalid(() => validateUpdateElementInput(body), /objeto JSON/);
+    }
+  });
+
+  it('informa todos los problemas en un solo mensaje', () => {
+    assertInvalid(
+      () => validateUpdateElementInput({ name: '', kind: 'printer', status: 'active', x: 1 }),
+      /no se permite modificar status; campos no reconocidos: x; name no puede estar vacío; kind debe ser uno de/,
+    );
+  });
+
+  it('nunca devuelve status, id ni fechas', () => {
+    const changes = validateUpdateElementInput({ name: 'A', kind: 'other', description: null, location: 'L' });
+    assert.deepEqual(Object.keys(changes).sort(), ['description', 'kind', 'location', 'name']);
+  });
+});
+
+describe('validateEmptyBody', () => {
+  it('acepta una petición sin cuerpo o con un objeto vacío', () => {
+    assert.doesNotThrow(() => validateEmptyBody(undefined));
+    assert.doesNotThrow(() => validateEmptyBody({}));
+  });
+
+  it('rechaza cualquier dato en el cuerpo', () => {
+    for (const body of [{ status: 'inactive' }, { force: true }, [], null, 'x']) {
+      assertInvalid(() => validateEmptyBody(body), /no admite datos en el cuerpo/);
+    }
   });
 });

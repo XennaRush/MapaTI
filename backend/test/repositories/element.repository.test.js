@@ -6,10 +6,15 @@ import neo4j from 'neo4j-driver';
 import {
   countElements,
   createElement,
+  deactivateElement,
   ELEMENT_QUERIES,
   findElementById,
+  getDeactivationState,
+  getReactivationState,
   listElements,
+  reactivateElement,
   toElement,
+  updateElement,
 } from '../../src/repositories/element.repository.js';
 import { ELEMENT_SORT_FIELDS, SORT_ORDERS } from '../../src/validation/element.validation.js';
 import { createFakeDb, FIXED_NOW, fakeNode } from '../helpers/fake-neo4j.js';
@@ -241,5 +246,178 @@ describe('countElements y listElements', () => {
     assert.ok(!('location' in items[1]));
     assert.ok(!('interna' in items[1]));
     assert.equal(items[1].createdAt, '2026-12-05T10:30:00.123000000Z');
+  });
+});
+
+describe('consultas del ciclo de vida (texto Cypher)', () => {
+  const Q = ELEMENT_QUERIES;
+  const WRITES = /\b(CREATE|MERGE|SET|DELETE|REMOVE|DETACH|CALL)\b/;
+  /** Patrón de relación con nombre de tipo, p. ej. -[:DEPENDS_ON]- */
+  const RELATIONSHIP = /-\[[^\]]*\]-/;
+
+  describe('UPDATE_ELEMENT', () => {
+    const query = compact(Q.UPDATE_ELEMENT);
+
+    it('tiene exactamente el texto esperado', () => {
+      assert.equal(query, 'MATCH (e:Element {id: $id}) SET e += $changes, e.updatedAt = datetime() RETURN e');
+    });
+
+    it('elimina opcionales con SET += (null elimina), sin REMOVE ni nombres de propiedad del usuario', () => {
+      assert.match(query, /SET e \+= \$changes/);
+      assert.doesNotMatch(query, /\bREMOVE\b|\bDELETE\b|\bDETACH\b|\bMERGE\b|\bCREATE\b/);
+    });
+
+    it('no toca status ni createdAt, y actualiza updatedAt con datetime()', () => {
+      assert.doesNotMatch(query, /status|createdAt/);
+      assert.match(query, /e\.updatedAt = datetime\(\)/);
+    });
+
+    it('no recorre ni modifica relaciones', () => {
+      assert.doesNotMatch(query, RELATIONSHIP);
+    });
+  });
+
+  describe('GET_DEACTIVATION_STATE', () => {
+    const query = compact(Q.GET_DEACTIVATION_STATE);
+
+    it('es la consulta del modelo (6.13) más el estado actual', () => {
+      assert.equal(query, [
+        'MATCH (e:Element {id: $id})',
+        'RETURN e.status AS status,',
+        "COUNT { (i:Incident)-[:OCCURRED_ON]->(e) WHERE i.status IN ['open', 'in_progress'] } AS pendingIncidents",
+      ].join(' '));
+    });
+
+    it('es de solo lectura', () => {
+      assert.doesNotMatch(query, WRITES);
+    });
+  });
+
+  describe('GET_REACTIVATION_STATE', () => {
+    const query = compact(Q.GET_REACTIVATION_STATE);
+
+    it('tiene exactamente el texto esperado', () => {
+      assert.equal(query, [
+        'MATCH (e:Element {id: $id})',
+        'RETURN e.status AS status,',
+        'EXISTS { MATCH (e)-[:DEPENDS_ON*1..]->(e) } AS inCycle,',
+        'COUNT { (e)-[:DEPENDS_ON]->() } AS dependsOnOutgoing,',
+        'COUNT { ()-[:DEPENDS_ON]->(e) } AS dependsOnIncoming,',
+        'COUNT { (e)-[:CONNECTED_TO]-() } AS connectedTo',
+      ].join(' '));
+    });
+
+    it('detecta ciclos de cualquier longitud y sin filtrar por estado (6.3)', () => {
+      assert.match(query, /\[:DEPENDS_ON\*1\.\.\]/);
+      assert.doesNotMatch(query, /\*1\.\.\d/);
+      assert.doesNotMatch(query, /'active'|'inactive'/);
+    });
+
+    it('cuenta CONNECTED_TO sin dirección', () => {
+      assert.match(query, /\(e\)-\[:CONNECTED_TO\]-\(\)/);
+    });
+
+    it('es de solo lectura', () => {
+      assert.doesNotMatch(query, WRITES);
+    });
+  });
+
+  for (const [name, from, to] of [
+    ['DEACTIVATE_ELEMENT', 'active', 'inactive'],
+    ['REACTIVATE_ELEMENT', 'inactive', 'active'],
+  ]) {
+    describe(name, () => {
+      const query = compact(Q[name]);
+
+      it(`aplica solo la transición ${from} -> ${to}, protegida por el estado de origen`, () => {
+        assert.equal(query, [
+          'MATCH (e:Element {id: $id})',
+          `WHERE e.status = '${from}'`,
+          `SET e.status = '${to}', e.updatedAt = datetime()`,
+          'RETURN e',
+        ].join(' '));
+      });
+
+      it('no toca createdAt, nodos ni relaciones', () => {
+        assert.doesNotMatch(query, /createdAt|\bDELETE\b|\bREMOVE\b|\bDETACH\b|\bCREATE\b|\bMERGE\b/);
+        assert.doesNotMatch(query, RELATIONSHIP);
+      });
+    });
+  }
+
+  it('ninguna consulta del ciclo de vida contiene valores de usuario: solo $id y $changes', () => {
+    for (const name of ['UPDATE_ELEMENT', 'GET_DEACTIVATION_STATE', 'GET_REACTIVATION_STATE', 'DEACTIVATE_ELEMENT', 'REACTIVATE_ELEMENT']) {
+      const params = [...new Set(Q[name].match(/\$\w+/g))].sort();
+      assert.deepEqual(params, name === 'UPDATE_ELEMENT' ? ['$changes', '$id'] : ['$id'], name);
+    }
+  });
+});
+
+describe('funciones del ciclo de vida', () => {
+  const node = fakeNode({
+    id: 'x', name: 'A', kind: 'server', status: 'inactive', createdAt: FIXED_NOW, updatedAt: FIXED_NOW,
+  });
+  const write = (rows, work) => {
+    const db = createFakeDb({ onRun: () => rows });
+    return db.openSession().executeWrite(work).then((value) => ({ value, db }));
+  };
+
+  it('updateElement envía id y changes (null incluido) y serializa el nodo', async () => {
+    const changes = { name: 'B', description: null };
+    const { value, db } = await write([{ e: node }], (tx) => updateElement(tx, 'x', changes));
+    assert.equal(db.calls.runs[0].query, ELEMENT_QUERIES.UPDATE_ELEMENT);
+    assert.deepEqual(db.calls.runs[0].params, { id: 'x', changes: { name: 'B', description: null } });
+    assert.equal(value.id, 'x');
+    assert.equal(value.createdAt, '2026-12-05T10:30:00.123000000Z');
+  });
+
+  it('updateElement, deactivateElement y reactivateElement devuelven null sin filas', async () => {
+    assert.equal((await write([], (tx) => updateElement(tx, 'x', { name: 'B' }))).value, null);
+    assert.equal((await write([], (tx) => deactivateElement(tx, 'x'))).value, null);
+    assert.equal((await write([], (tx) => reactivateElement(tx, 'x'))).value, null);
+  });
+
+  it('deactivateElement y reactivateElement ejecutan su consulta con solo el id', async () => {
+    const d = await write([{ e: node }], (tx) => deactivateElement(tx, 'x'));
+    assert.equal(d.db.calls.runs[0].query, ELEMENT_QUERIES.DEACTIVATE_ELEMENT);
+    assert.deepEqual(d.db.calls.runs[0].params, { id: 'x' });
+    const r = await write([{ e: node }], (tx) => reactivateElement(tx, 'x'));
+    assert.equal(r.db.calls.runs[0].query, ELEMENT_QUERIES.REACTIVATE_ELEMENT);
+    assert.deepEqual(r.db.calls.runs[0].params, { id: 'x' });
+  });
+
+  it('getDeactivationState lee status y pendingIncidents, y convierte Integer de Neo4j', async () => {
+    const { value, db } = await write(
+      [{ status: 'active', pendingIncidents: neo4j.int(3) }],
+      (tx) => getDeactivationState(tx, 'x'),
+    );
+    assert.equal(db.calls.runs[0].query, ELEMENT_QUERIES.GET_DEACTIVATION_STATE);
+    assert.deepEqual(value, { status: 'active', pendingIncidents: 3 });
+  });
+
+  it('getReactivationState lee el ciclo y los tres conteos, y convierte Integer de Neo4j', async () => {
+    const { value, db } = await write(
+      [{
+        status: 'inactive', inCycle: false,
+        dependsOnOutgoing: neo4j.int(1), dependsOnIncoming: 2, connectedTo: neo4j.int(0),
+      }],
+      (tx) => getReactivationState(tx, 'x'),
+    );
+    assert.equal(db.calls.runs[0].query, ELEMENT_QUERIES.GET_REACTIVATION_STATE);
+    assert.deepEqual(value, {
+      status: 'inactive', inCycle: false, dependsOnOutgoing: 1, dependsOnIncoming: 2, connectedTo: 0,
+    });
+  });
+
+  it('las lecturas de estado devuelven null si el elemento no existe', async () => {
+    assert.equal((await write([], (tx) => getDeactivationState(tx, 'x'))).value, null);
+    assert.equal((await write([], (tx) => getReactivationState(tx, 'x'))).value, null);
+  });
+
+  it('las lecturas de estado fallan si falta una columna (como el driver)', async () => {
+    await assert.rejects(
+      write([{ status: 'active' }], (tx) => getDeactivationState(tx, 'x')),
+      /no field with key 'pendingIncidents'/,
+    );
   });
 });

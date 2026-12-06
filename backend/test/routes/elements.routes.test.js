@@ -8,7 +8,9 @@ import { errorHandler, notFoundHandler } from '../../src/middleware/error-handle
 import { ELEMENT_QUERIES } from '../../src/repositories/element.repository.js';
 import { createElementsRouter } from '../../src/routes/elements.routes.js';
 import { createElementService } from '../../src/services/element.service.js';
-import { createElementStore, createFakeDb, fakeNode, FIXED_NOW } from '../helpers/fake-neo4j.js';
+import {
+  createElementStore, createFakeDb, fakeNode, FIXED_NOW, scriptedQueries,
+} from '../helpers/fake-neo4j.js';
 
 /**
  * Pruebas HTTP de extremo a extremo dentro del proceso: Express real, router,
@@ -37,6 +39,9 @@ function buildApp() {
     createElement: (...args) => currentService.createElement(...args),
     getElementById: (...args) => currentService.getElementById(...args),
     listElements: (...args) => currentService.listElements(...args),
+    updateElement: (...args) => currentService.updateElement(...args),
+    deactivateElement: (...args) => currentService.deactivateElement(...args),
+    reactivateElement: (...args) => currentService.reactivateElement(...args),
   }));
   app.use(notFoundHandler);
   app.use(errorHandler);
@@ -310,7 +315,312 @@ describe('API /api/elements', () => {
     });
   });
 
-  it('404: métodos no implementados (p. ej. actualización) siguen respondiendo 404', async () => {
+  describe('ciclo de vida (PATCH, deactivate, reactivate)', () => {
+    const Q = ELEMENT_QUERIES;
+    const ID = EXISTING.id;
+    const node = (props) => fakeNode({ ...EXISTING, ...props });
+    const ISO = '2026-12-05T10:30:00.123000000Z';
+
+    /** Respuestas por texto exacto de consulta; el doble no interpreta Cypher. */
+    function useScriptedDb(handlers) {
+      db = createFakeDb({ onRun: scriptedQueries(handlers) });
+      currentService = createElementService({ openSession: db.openSession, writeQueue });
+    }
+
+    describe('PATCH /api/elements/:id', () => {
+      it('200: devuelve { status, data } con el elemento actualizado', async () => {
+        useScriptedDb({ [Q.UPDATE_ELEMENT]: () => [{ e: node({ name: 'RTR-CORE-02', status: 'inactive' }) }] });
+        const res = await request('PATCH', `/api/elements/${ID}`, { name: ' RTR-CORE-02 ', description: '' });
+        assert.equal(res.status, 200);
+        assert.deepEqual(res.body, {
+          status: 'ok',
+          data: {
+            id: ID, name: 'RTR-CORE-02', kind: 'router', status: 'inactive', createdAt: ISO, updatedAt: ISO,
+          },
+        });
+        assert.deepEqual(db.calls.runs[0].params, { id: ID, changes: { name: 'RTR-CORE-02', description: null } });
+        assert.equal(db.calls.sessionsClosed, 1);
+      });
+
+      for (const [caso, body, fragment] of [
+        ['objeto vacío', {}, /debe incluir al menos uno de/],
+        ['campo desconocido', { name: 'A', color: 'x' }, /campos no reconocidos: color/],
+        ['status', { status: 'active' }, /no se permite modificar status/],
+        ['id', { id: ID, name: 'A' }, /no se permite modificar id/],
+        ['createdAt', { createdAt: '2020-01-01T00:00:00Z', name: 'A' }, /no se permite modificar createdAt/],
+        ['updatedAt', { updatedAt: '2020-01-01T00:00:00Z', name: 'A' }, /no se permite modificar updatedAt/],
+        ['name null', { name: null }, /name no puede ser null/],
+        ['name vacío', { name: '  ' }, /name no puede estar vacío/],
+        ['kind null', { kind: null }, /kind no puede ser null/],
+        ['kind fuera del catálogo', { kind: 'Router' }, /kind debe ser uno de/],
+        ['array', [{ name: 'A' }], /objeto JSON/],
+      ]) {
+        it(`400: ${caso}`, async () => {
+          const res = await request('PATCH', `/api/elements/${ID}`, body);
+          assert.equal(res.status, 400);
+          assert.equal(res.body.status, 'error');
+          assert.match(res.body.message, fragment);
+          assert.equal(db.calls.sessionsOpened, 0);
+        });
+      }
+
+      it('400: sin cuerpo', async () => {
+        const res = await request('PATCH', `/api/elements/${ID}`);
+        assert.equal(res.status, 400);
+        assert.match(res.body.message, /objeto JSON/);
+      });
+
+      it('400: UUID inválido', async () => {
+        const res = await request('PATCH', '/api/elements/no-es-uuid', { name: 'A' });
+        assert.equal(res.status, 400);
+        assert.match(res.body.message, /UUID válido/);
+      });
+
+      it('404: el elemento no existe', async () => {
+        useScriptedDb({ [Q.UPDATE_ELEMENT]: () => [] });
+        const res = await request('PATCH', `/api/elements/${ID}`, { name: 'A' });
+        assert.equal(res.status, 404);
+        assert.deepEqual(res.body, { status: 'error', message: 'Elemento no encontrado.' });
+      });
+
+      it('503: cola de escritura llena', async () => {
+        resetService({ queue: { enqueue: () => Promise.reject(new WriteQueueFullError()) } });
+        const res = await request('PATCH', `/api/elements/${ID}`, { name: 'A' });
+        assert.equal(res.status, 503);
+        assert.equal(res.body.code, 'WRITE_QUEUE_FULL');
+      });
+
+      it('500: un fallo de Neo4j no expone detalles internos', async () => {
+        db = createFakeDb({ failWith: new Error('fallo en neo4j+s://usuario:clave@host') });
+        currentService = createElementService({ openSession: db.openSession, writeQueue });
+        const res = await request('PATCH', `/api/elements/${ID}`, { name: 'A' });
+        assert.equal(res.status, 500);
+        assert.deepEqual(res.body, { status: 'error', message: 'Error interno del servidor.' });
+      });
+    });
+
+    describe('POST /api/elements/:id/deactivate', () => {
+      function useDeactivation({ status = 'active', pendingIncidents = 0, exists = true } = {}) {
+        useScriptedDb({
+          [Q.GET_DEACTIVATION_STATE]: () => (exists ? [{ status, pendingIncidents }] : []),
+          [Q.DEACTIVATE_ELEMENT]: () => [{ e: node({ status: 'inactive' }) }],
+        });
+      }
+
+      it('200 sin cuerpo: { status, data, warnings: [] }', async () => {
+        useDeactivation();
+        const res = await request('POST', `/api/elements/${ID}/deactivate`);
+        assert.equal(res.status, 200);
+        assert.deepEqual(Object.keys(res.body), ['status', 'data', 'warnings']);
+        assert.equal(res.body.data.status, 'inactive');
+        assert.deepEqual(res.body.warnings, []);
+        assert.equal(db.calls.sessionsClosed, 1);
+      });
+
+      it('200 con {} y advertencia PENDING_INCIDENTS', async () => {
+        useDeactivation({ pendingIncidents: 2 });
+        const res = await request('POST', `/api/elements/${ID}/deactivate`, {});
+        assert.equal(res.status, 200);
+        assert.equal(res.body.data.status, 'inactive');
+        assert.deepEqual(res.body.warnings, [{
+          code: 'PENDING_INCIDENTS',
+          count: 2,
+          message: 'El elemento tiene 2 incidentes abiertos o en progreso asociados. La desactivación no los modifica.',
+        }]);
+      });
+
+      it('409: el elemento ya está inactivo (formato de error existente, sin code)', async () => {
+        useDeactivation({ status: 'inactive' });
+        const res = await request('POST', `/api/elements/${ID}/deactivate`);
+        assert.equal(res.status, 409);
+        assert.deepEqual(res.body, { status: 'error', message: 'El elemento ya está inactivo.' });
+      });
+
+      it('404: el elemento no existe', async () => {
+        useDeactivation({ exists: false });
+        const res = await request('POST', `/api/elements/${ID}/deactivate`);
+        assert.equal(res.status, 404);
+      });
+
+      it('400: datos en el cuerpo', async () => {
+        const res = await request('POST', `/api/elements/${ID}/deactivate`, { status: 'inactive' });
+        assert.equal(res.status, 400);
+        assert.match(res.body.message, /no admite datos en el cuerpo/);
+        assert.equal(db.calls.sessionsOpened, 0);
+      });
+
+      it('503: cola de escritura llena', async () => {
+        resetService({ queue: { enqueue: () => Promise.reject(new WriteQueueFullError()) } });
+        const res = await request('POST', `/api/elements/${ID}/deactivate`);
+        assert.equal(res.status, 503);
+        assert.equal(res.body.code, 'WRITE_QUEUE_FULL');
+      });
+    });
+
+    describe('POST /api/elements/:id/reactivate', () => {
+      function useReactivation({ status = 'inactive', inCycle = false, counts = {} } = {}) {
+        useScriptedDb({
+          [Q.GET_REACTIVATION_STATE]: () => [{
+            status, inCycle, dependsOnOutgoing: 0, dependsOnIncoming: 0, connectedTo: 0, ...counts,
+          }],
+          [Q.REACTIVATE_ELEMENT]: () => [{ e: node({ status: 'active' }) }],
+        });
+      }
+
+      it('200: { status, data, warnings: [] } sin relaciones conservadas', async () => {
+        useReactivation();
+        const res = await request('POST', `/api/elements/${ID}/reactivate`);
+        assert.equal(res.status, 200);
+        assert.deepEqual(Object.keys(res.body), ['status', 'data', 'warnings']);
+        assert.equal(res.body.data.status, 'active');
+        assert.deepEqual(res.body.warnings, []);
+      });
+
+      it('200 con advertencia RETAINED_RELATIONSHIPS', async () => {
+        useReactivation({ counts: { dependsOnOutgoing: 1, connectedTo: 2 } });
+        const res = await request('POST', `/api/elements/${ID}/reactivate`);
+        assert.equal(res.status, 200);
+        assert.equal(res.body.warnings.length, 1);
+        assert.equal(res.body.warnings[0].code, 'RETAINED_RELATIONSHIPS');
+        assert.deepEqual(res.body.warnings[0].counts, { dependsOnOutgoing: 1, dependsOnIncoming: 0, connectedTo: 2 });
+        assert.equal(typeof res.body.warnings[0].message, 'string');
+      });
+
+      it('409: el elemento ya está activo', async () => {
+        useReactivation({ status: 'active' });
+        const res = await request('POST', `/api/elements/${ID}/reactivate`);
+        assert.equal(res.status, 409);
+        assert.deepEqual(res.body, { status: 'error', message: 'El elemento ya está activo.' });
+      });
+
+      it('409: ciclo DEPENDS_ON; no se ejecuta la transición', async () => {
+        useReactivation({ inCycle: true });
+        const res = await request('POST', `/api/elements/${ID}/reactivate`);
+        assert.equal(res.status, 409);
+        assert.match(res.body.message, /ciclo de dependencias/);
+        assert.equal(db.calls.runs.length, 1);
+      });
+
+      it('404: el elemento no existe', async () => {
+        useScriptedDb({ [Q.GET_REACTIVATION_STATE]: () => [] });
+        const res = await request('POST', `/api/elements/${ID}/reactivate`);
+        assert.equal(res.status, 404);
+      });
+
+      it('400: UUID inválido', async () => {
+        const res = await request('POST', '/api/elements/xyz/reactivate');
+        assert.equal(res.status, 400);
+      });
+
+      it('500: un fallo de Neo4j no expone detalles internos', async () => {
+        db = createFakeDb({ failWith: new Error('fallo en neo4j+s://usuario:clave@host') });
+        currentService = createElementService({ openSession: db.openSession, writeQueue });
+        const res = await request('POST', `/api/elements/${ID}/reactivate`);
+        assert.equal(res.status, 500);
+        assert.deepEqual(res.body, { status: 'error', message: 'Error interno del servidor.' });
+        assert.equal(db.calls.sessionsClosed, 1);
+      });
+    });
+
+    describe('cuerpo de deactivate y reactivate', () => {
+      const utf8 = (text) => new TextEncoder().encode(text);
+
+      /** Petición con cabeceras y cuerpo exactos (sin el Content-Type automático de request()). */
+      async function rawPost(path, { headers = {}, body, duplex } = {}) {
+        const res = await fetch(`${baseUrl}${path}`, { method: 'POST', headers, body, duplex });
+        return { status: res.status, body: await res.json() };
+      }
+
+      /** Cuerpo enviado con Transfer-Encoding: chunked (sin Content-Length). */
+      const chunked = (text) => new ReadableStream({
+        start(controller) {
+          controller.enqueue(utf8(text));
+          controller.close();
+        },
+      });
+
+      function useBothTransitions() {
+        useScriptedDb({
+          [Q.GET_DEACTIVATION_STATE]: () => [{ status: 'active', pendingIncidents: 0 }],
+          [Q.DEACTIVATE_ELEMENT]: () => [{ e: node({ status: 'inactive' }) }],
+          [Q.GET_REACTIVATION_STATE]: () => [{
+            status: 'inactive', inCycle: false, dependsOnOutgoing: 0, dependsOnIncoming: 0, connectedTo: 0,
+          }],
+          [Q.REACTIVATE_ELEMENT]: () => [{ e: node({ status: 'active' }) }],
+        });
+      }
+
+      const NOT_ALLOWED = /no admite datos en el cuerpo/;
+      const INVALID_JSON = /El cuerpo JSON no es válido/;
+
+      for (const action of ['deactivate', 'reactivate']) {
+        const path = `/api/elements/${ID}/${action}`;
+
+        describe(action, () => {
+          for (const [caso, init] of [
+            ['sin cuerpo ni Content-Type', {}],
+            ['Content-Type text/plain sin contenido (Content-Length: 0)', { headers: { 'content-type': 'text/plain' }, body: '' }],
+            ['Content-Type JSON sin contenido (Content-Length: 0)', { headers: { 'content-type': 'application/json' }, body: '' }],
+            ['JSON {}', { headers: { 'content-type': 'application/json' }, body: '{}' }],
+            ['JSON {} con espacios', { headers: { 'content-type': 'application/json; charset=utf-8' }, body: ' { } ' }],
+            ['JSON {} en chunked', { headers: { 'content-type': 'application/json' }, body: chunked('{}'), duplex: 'half' }],
+          ]) {
+            it(`200: ${caso}`, async () => {
+              useBothTransitions();
+              const res = await rawPost(path, init);
+              assert.equal(res.status, 200, JSON.stringify(res.body));
+              assert.deepEqual(res.body.warnings, []);
+              assert.equal(db.calls.executeWrite.length, 1);
+            });
+          }
+
+          for (const [caso, init, fragment] of [
+            ['JSON null', { headers: { 'content-type': 'application/json' }, body: 'null' }, INVALID_JSON],
+            ['JSON []', { headers: { 'content-type': 'application/json' }, body: '[]' }, NOT_ALLOWED],
+            ['JSON de tipo string', { headers: { 'content-type': 'application/json' }, body: '"x"' }, INVALID_JSON],
+            ['JSON de tipo número', { headers: { 'content-type': 'application/json' }, body: '5' }, INVALID_JSON],
+            ['JSON con datos', { headers: { 'content-type': 'application/json' }, body: '{"status":"inactive"}' }, NOT_ALLOWED],
+            ['text/plain con contenido', { headers: { 'content-type': 'text/plain' }, body: 'hola' }, NOT_ALLOWED],
+            ['x-www-form-urlencoded con contenido', { headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'a=1' }, NOT_ALLOWED],
+            ['application/xml con contenido', { headers: { 'content-type': 'application/xml' }, body: '<a/>' }, NOT_ALLOWED],
+            ['application/octet-stream con contenido', { headers: { 'content-type': 'application/octet-stream' }, body: utf8('\u0001\u0002') }, NOT_ALLOWED],
+            ['contenido sin Content-Type', { body: utf8('hola') }, NOT_ALLOWED],
+            ['text/plain en chunked', { headers: { 'content-type': 'text/plain' }, body: chunked('hola'), duplex: 'half' }, NOT_ALLOWED],
+            ['form en chunked', { headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: chunked('a=1'), duplex: 'half' }, NOT_ALLOWED],
+          ]) {
+            it(`400: ${caso}; no ocupa la cola ni abre sesión`, async () => {
+              useBothTransitions();
+              const res = await rawPost(path, init);
+              assert.equal(res.status, 400);
+              assert.equal(res.body.status, 'error');
+              assert.match(res.body.message, fragment);
+              assert.equal(db.calls.sessionsOpened, 0);
+            });
+          }
+        });
+      }
+
+      it('POST /api/elements y PATCH conservan su comportamiento con text/plain', async () => {
+        const create = await rawPost('/api/elements', { headers: { 'content-type': 'text/plain' }, body: 'hola' });
+        assert.equal(create.status, 400);
+        assert.match(create.body.message, /objeto JSON/);
+
+        const res = await fetch(`${baseUrl}/api/elements/${ID}`, {
+          method: 'PATCH', headers: { 'content-type': 'text/plain' }, body: '{"name":"B"}',
+        });
+        assert.equal(res.status, 400);
+        assert.match((await res.json()).message, /objeto JSON/);
+      });
+    });
+
+    it('404: otras acciones sobre un elemento no existen', async () => {
+      const res = await request('POST', `/api/elements/${ID}/delete`);
+      assert.equal(res.status, 404);
+      assert.equal(res.body.message, 'Recurso no encontrado.');
+    });
+  });
+
+  it('404: métodos no implementados (p. ej. PUT) siguen respondiendo 404', async () => {
     const res = await request('PUT', `/api/elements/${EXISTING.id}`, { name: 'X' });
     assert.equal(res.status, 404);
     assert.equal(res.body.message, 'Recurso no encontrado.');
