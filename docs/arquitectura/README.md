@@ -1,6 +1,6 @@
 # Arquitectura
 
-Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + Express sobre Neo4j AuraDB), su arquitectura operativa y las decisiones técnicas aprobadas. El modelo de datos está en `docs/modelo-datos/`.
+Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + Express sobre Neo4j AuraDB), el frontend (React + Vite), su arquitectura operativa y las decisiones técnicas aprobadas. El modelo de datos está en `docs/modelo-datos/`.
 
 ## Documentos
 
@@ -12,6 +12,7 @@ Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + 
 | `api-incidentes.md` | API de `Incident`, `OCCURRED_ON` y `ASSIGNED_TO`. |
 | `api-tecnicos.md` | API mínima de `Technician`. |
 | `api-impacto.md` | Análisis de impacto (`GET /api/elements/:id/impact`): solo lectura, recorre `DEPENDS_ON`. |
+| `frontend.md` | Frontend: tecnologías, estructura, rutas, cliente HTTP, contratos consumidos, CORS, estilos, ejecución y pruebas. |
 
 ## Arquitectura operativa: una sola instancia del backend
 

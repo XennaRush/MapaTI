@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend está pendiente.
+> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) tiene su base: panel de estado y explorador de elementos de solo lectura; el resto de módulos aún no tiene interfaz.
 
 ## Descripción general
 
@@ -30,7 +30,7 @@ Representar la infraestructura como un grafo y, cuando falle un componente, iden
 
 ```
 MapaTI/
-├── frontend/              # Aplicación React + Vite (pendiente)
+├── frontend/              # Aplicación React + Vite
 ├── backend/               # API Node.js + Express
 ├── docs/
 │   ├── arquitectura/      # Decisiones y diagramas de arquitectura
@@ -52,7 +52,7 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 |---|---|
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | En desarrollo (detalle abajo) |
-| Frontend (React + Vite) | Pendiente |
+| Frontend (React + Vite) | En desarrollo: base y explorador de elementos (detalle abajo) |
 | Análisis de impacto | Implementado (backend) |
 
 Implementado en el backend:
@@ -66,4 +66,37 @@ Implementado en el backend:
 - Validación de entradas, errores HTTP uniformes y cola global de escritura.
 - Pruebas automatizadas (`npm test` en `backend/`).
 
-Documentación de cada API en `docs/arquitectura/`.
+Implementado en el frontend (`frontend/`):
+
+- Base de la aplicación: React 19 + Vite, React Router, TanStack Query, CSS Modules. JavaScript, sin TypeScript.
+- Cliente HTTP centralizado (`VITE_API_BASE_URL`) con errores uniformes, sin exponer detalles internos.
+- **Panel**: estado real del backend (`GET /api/health`) y de Neo4j (`GET /api/health/neo4j`).
+- **Explorador de elementos**: listado con búsqueda por nombre, filtros por tipo y estado, orden y paginación (`GET /api/elements`), y detalle de solo lectura (`GET /api/elements/:id`).
+- Pruebas automatizadas (`npm test` en `frontend/`).
+
+Pendiente en el frontend: interfaz de Relaciones, Análisis de impacto, Incidentes y Técnicos (aparecen en la navegación como «En desarrollo»), y operaciones de escritura sobre elementos.
+
+Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
+
+## Ejecución local
+
+Requiere Node.js 24 o superior.
+
+```bash
+# Backend: configurar backend/.env a partir de backend/.env.example
+cd backend
+npm install
+npm run dev            # http://localhost:3000
+
+# Frontend (otra terminal)
+cd frontend
+cp .env.example .env   # VITE_API_BASE_URL=http://localhost:3000
+npm install
+npm run dev            # abrir http://localhost:5173
+```
+
+El backend solo admite por CORS el origen `FRONTEND_ORIGIN` (`http://localhost:5173` en el ejemplo). Abrir el frontend con `localhost`, no con `127.0.0.1`. Detalles en `docs/arquitectura/frontend.md`.
+
+Pruebas: `npm test` en `backend/` y en `frontend/`. Build del frontend: `npm run build` en `frontend/`.
+
+Despliegue: `VITE_API_BASE_URL` se fija al construir (un build por entorno), y el CORS del backend debe configurarse para el dominio del frontend. Detalles en `docs/arquitectura/frontend.md`, «Despliegue: consideraciones operativas».
