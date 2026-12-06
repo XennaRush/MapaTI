@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 
+import { Icon } from '../../components/common/Icon.jsx';
+import { Notice } from '../../components/common/Notice.jsx';
 import { Pagination } from '../../components/common/Pagination.jsx';
 import { EmptyState, ErrorState, PageHeader } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
@@ -9,11 +11,17 @@ import { ElementsFilters } from './ElementsFilters.jsx';
 import { ElementsTable, ElementsTableSkeleton } from './ElementsTable.jsx';
 import { hasActiveFilters, readListState, toSearchParams, updateListState } from './listParams.js';
 import { useElementList } from './useElements.js';
+import { useElementStatusAction } from './useElementStatusAction.jsx';
 import styles from './elements.module.css';
 
-/** Explorador de elementos: GET /api/elements con filtros, orden y paginación en la URL. */
+/**
+ * Inventario de elementos: GET /api/elements con filtros, orden y paginación en
+ * la URL, alta de elementos y acciones de ciclo de vida por fila.
+ */
 export function ElementsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const status = useElementStatusAction();
   const state = useMemo(() => readListState(searchParams), [searchParams]);
   const query = useElementList(state);
 
@@ -34,22 +42,38 @@ export function ElementsPage() {
       <PageHeader
         title="Elementos"
         description="Componentes de la infraestructura registrados en Neo4j: servidores, equipos de red, bases de datos, aplicaciones y servicios."
-        actions={query.isSuccess && (
-          <p className={styles.summary}>
-            <strong>{formatNumber(total)}</strong> {total === 1 ? 'elemento' : 'elementos'}
-            {hasActiveFilters(state) ? ' con los filtros aplicados' : ' registrados'}
-          </p>
+        actions={(
+          <div className={styles.headerActions}>
+            {query.isSuccess && (
+              <p className={styles.summary}>
+                <strong>{formatNumber(total)}</strong> {total === 1 ? 'elemento' : 'elementos'}
+                {hasActiveFilters(state) ? ' con los filtros aplicados' : ' registrados'}
+              </p>
+            )}
+            <Link to="/elements/new" state={{ fromSearch: location.search }} className={`${common.button} ${common.buttonPrimary}`}>
+              <Icon name="plus" size={16} />
+              Registrar elemento
+            </Link>
+          </div>
         )}
       />
+      {status.result && (
+        <div className={styles.pageNotice}>
+          <Notice tone={status.result.tone} title={status.result.title} details={status.result.details} assertive={status.result.assertive} onDismiss={status.clearResult}>
+            {status.result.message}
+          </Notice>
+        </div>
+      )}
       <section className={common.card} aria-label="Listado de elementos">
         <ElementsFilters state={state} onChange={update} onReset={reset} />
-        <ElementsListBody query={query} state={state} onPageChange={(page) => update({ page })} onReset={reset} />
+        <ElementsListBody query={query} state={state} status={status} onPageChange={(page) => update({ page })} onReset={reset} />
       </section>
+      {status.dialog}
     </>
   );
 }
 
-function ElementsListBody({ query, state, onPageChange, onReset }) {
+function ElementsListBody({ query, state, status, onPageChange, onReset }) {
   if (query.isPending) return <ElementsTableSkeleton />;
 
   if (query.isError && !query.data) {
@@ -79,7 +103,13 @@ function ElementsListBody({ query, state, onPageChange, onReset }) {
         />
       );
     } else {
-      empty = <EmptyState title="Todavía no hay elementos registrados" description="Cuando se registren elementos en el backend aparecerán aquí." />;
+      empty = (
+        <EmptyState
+          title="Todavía no hay elementos registrados"
+          description="Registra el primer componente de la infraestructura."
+          action={<Link to="/elements/new" className={`${common.button} ${common.buttonPrimary}`}>Registrar elemento</Link>}
+        />
+      );
     }
     return (
       <>
@@ -92,7 +122,13 @@ function ElementsListBody({ query, state, onPageChange, onReset }) {
   return (
     <>
       {query.isError && <ErrorState title="No se pudo actualizar el listado" error={query.error} onRetry={() => query.refetch()} retrying={updating} />}
-      <ElementsTable items={items} updating={updating} />
+      <ElementsTable
+        items={items}
+        updating={updating}
+        onStatusAction={status.start}
+        statusBusy={status.pendingId !== null}
+        pendingId={status.pendingId}
+      />
       <Pagination pagination={pagination} itemCount={items.length} onPageChange={onPageChange} disabled={updating} />
     </>
   );

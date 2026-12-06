@@ -11,6 +11,14 @@
 
 export const DEFAULT_TIMEOUT_MS = 15000;
 
+/**
+ * Tiempo máximo de las escrituras. El backend puede tardar legítimamente hasta
+ * 15 s en la cola de escritura (WRITE_QUEUE_TIMEOUT_MS) más 30 s de transacción
+ * (NEO4J_WRITE_TRANSACTION_TIMEOUT_MS): un límite menor abandonaría escrituras
+ * que el servidor todavía puede confirmar.
+ */
+export const WRITE_TIMEOUT_MS = 60000;
+
 export const API_ERROR_KINDS = Object.freeze({
   CONFIG: 'config', // falta la URL base
   NETWORK: 'network', // sin respuesta: backend detenido, CORS, red
@@ -23,6 +31,8 @@ const MESSAGES = Object.freeze({
   config: 'La URL del backend no está configurada (VITE_API_BASE_URL).',
   network: 'No se pudo conectar con el backend. Comprueba que está en ejecución.',
   timeout: 'El backend no respondió a tiempo. Inténtalo de nuevo.',
+  writeTimeout: 'El backend no respondió a tiempo. La operación pudo haberse aplicado: comprueba el estado actual antes de repetirla.',
+  writeNetwork: 'No se pudo completar la comunicación con el backend. Si la operación llegó a enviarse, pudo haberse aplicado: comprueba el estado actual antes de repetirla.',
   parse: 'El backend devolvió una respuesta inesperada.',
   server: 'El servidor no pudo completar la operación. Inténtalo de nuevo más tarde.',
   unavailable: 'El servicio no está disponible temporalmente. Inténtalo de nuevo.',
@@ -39,14 +49,16 @@ export class ApiError extends Error {
    * @param {number|null} [init.status] Estado HTTP, si hubo respuesta.
    * @param {string|null} [init.code] Código público del backend (p. ej. WRITE_QUEUE_FULL).
    * @param {unknown} [init.body] Cuerpo JSON recibido (solo datos públicos del backend).
+   * @param {boolean} [init.ambiguous] Escritura sin respuesta: no se sabe si el servidor la aplicó.
    */
-  constructor({ kind, message, status = null, code = null, body = null }) {
+  constructor({ kind, message, status = null, code = null, body = null, ambiguous = false }) {
     super(message);
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
     this.code = code;
     this.body = body;
+    this.ambiguous = ambiguous;
   }
 }
 
@@ -85,20 +97,31 @@ export function buildQueryString(params = {}) {
 export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.fetch(...args), timeoutMs = DEFAULT_TIMEOUT_MS }) {
   /**
    * @param {string} path Ruta que empieza por /api.
-   * @param {{ method?: string, query?: object, body?: unknown, signal?: AbortSignal }} [options]
+   * @param {{ method?: string, query?: object, body?: unknown, signal?: AbortSignal, timeoutMs?: number }} [options]
+   *   Las escrituras (todo método distinto de GET) usan WRITE_TIMEOUT_MS salvo que se indique otro.
    * @returns {Promise<any>} Cuerpo JSON, o null en 204.
    */
-  async function request(path, { method = 'GET', query, body, signal } = {}) {
+  async function request(path, { method = 'GET', query, body, signal, timeoutMs: requestTimeoutMs } = {}) {
     if (!baseUrl) {
       throw new ApiError({ kind: API_ERROR_KINDS.CONFIG, message: MESSAGES.config });
     }
+
+    const isWrite = method !== 'GET';
+    const limitMs = requestTimeoutMs ?? (isWrite ? Math.max(timeoutMs, WRITE_TIMEOUT_MS) : timeoutMs);
+    // Sin respuesta a una escritura no se sabe si el servidor la aplicó.
+    const timeoutError = (status = null) => new ApiError(isWrite
+      ? { kind: API_ERROR_KINDS.TIMEOUT, message: MESSAGES.writeTimeout, status, ambiguous: true }
+      : { kind: API_ERROR_KINDS.TIMEOUT, message: MESSAGES.timeout, status });
+    const networkError = (status = null) => new ApiError(isWrite
+      ? { kind: API_ERROR_KINDS.NETWORK, message: MESSAGES.writeNetwork, status, ambiguous: true }
+      : { kind: API_ERROR_KINDS.NETWORK, message: MESSAGES.network, status });
 
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, timeoutMs);
+    }, limitMs);
     const forwardAbort = () => controller.abort();
     if (signal) {
       if (signal.aborted) controller.abort();
@@ -119,10 +142,10 @@ export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.f
       try {
         response = await fetchImpl(`${baseUrl}${path}${buildQueryString(query)}`, init);
       } catch (error) {
-        if (timedOut) throw new ApiError({ kind: API_ERROR_KINDS.TIMEOUT, message: MESSAGES.timeout });
+        if (timedOut) throw timeoutError();
         // Cancelación pedida por quien llama (p. ej. TanStack Query): se propaga tal cual.
         if (signal?.aborted) throw error;
-        throw new ApiError({ kind: API_ERROR_KINDS.NETWORK, message: MESSAGES.network });
+        throw networkError();
       }
 
       if (response.status === 204) return null;
@@ -130,9 +153,9 @@ export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.f
       try {
         text = await response.text();
       } catch (error) {
-        if (timedOut) throw new ApiError({ kind: API_ERROR_KINDS.TIMEOUT, message: MESSAGES.timeout, status: response.status });
+        if (timedOut) throw timeoutError(response.status);
         if (signal?.aborted) throw error;
-        throw new ApiError({ kind: API_ERROR_KINDS.NETWORK, message: MESSAGES.network, status: response.status });
+        throw networkError(response.status);
       }
     } finally {
       clearTimeout(timer);

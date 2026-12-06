@@ -1,19 +1,25 @@
 import { Link, useLocation } from 'react-router';
 
 import { ElementStatusBadge } from '../../components/common/StatusBadge.jsx';
+import common from '../../components/common/common.module.css';
 import { Skeleton } from '../../components/common/ViewStates.jsx';
 import { formatDateTime, kindLabel } from '../../utils/format.js';
 import styles from './elements.module.css';
 
-const COLUMNS = ['Nombre', 'Tipo', 'Estado', 'Descripción', 'Ubicación', 'Última modificación'];
+const COLUMNS = ['Nombre', 'Tipo', 'Estado', 'Descripción', 'Ubicación', 'Última modificación', 'Acciones'];
 
 function Optional({ value, clamp = false }) {
   if (typeof value !== 'string' || value === '') return <span className={styles.muted}>—</span>;
   return clamp ? <span className={styles.clamp} title={value}>{value}</span> : value;
 }
 
-/** Tabla de elementos. `description` y `location` se omiten en la API si no existen. */
-export function ElementsTable({ items, updating = false }) {
+/**
+ * Tabla de elementos. `description` y `location` se omiten en la API si no existen.
+ * Acciones por fila: editar (abre el detalle en modo edición) y desactivar o
+ * reactivar según el estado. `statusBusy` bloquea todas las acciones de estado
+ * mientras una está en curso; `pendingId` marca la fila afectada.
+ */
+export function ElementsTable({ items, updating = false, onStatusAction, statusBusy = false, pendingId = null }) {
   const location = useLocation();
   return (
     <div className={styles.tableWrap} aria-busy={updating}>
@@ -36,6 +42,29 @@ export function ElementsTable({ items, updating = false }) {
               <td><Optional value={e.description} clamp /></td>
               <td><Optional value={e.location} /></td>
               <td className={styles.nowrap}>{formatDateTime(e.updatedAt) ?? '—'}</td>
+              <td>
+                <div className={styles.rowActions}>
+                  <Link
+                    to={`/elements/${e.id}`}
+                    state={{ fromSearch: location.search, edit: true }}
+                    className={`${common.button} ${common.buttonSmall}`}
+                    aria-label={`Editar ${e.name}`}
+                  >
+                    Editar
+                  </Link>
+                  <button
+                    type="button"
+                    className={`${common.button} ${common.buttonSmall}`}
+                    onClick={() => onStatusAction(e)}
+                    disabled={statusBusy}
+                    aria-label={`${e.status === 'active' ? 'Desactivar' : 'Reactivar'} ${e.name}`}
+                  >
+                    {pendingId === e.id
+                      ? (e.status === 'active' ? 'Desactivando…' : 'Reactivando…')
+                      : (e.status === 'active' ? 'Desactivar' : 'Reactivar')}
+                  </button>
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -61,6 +90,7 @@ export function ElementsTableSkeleton({ rows = 6 }) {
               <td><Skeleton width="90%" /></td>
               <td><Skeleton width={70} /></td>
               <td><Skeleton width={110} /></td>
+              <td><Skeleton width={130} height={20} /></td>
             </tr>
           ))}
         </tbody>

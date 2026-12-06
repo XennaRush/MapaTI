@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { jsonResponse } from '../../test/utils.jsx';
-import { ApiError, buildQueryString, createApiClient, errorMessageFor } from './client.js';
+import { ApiError, buildQueryString, createApiClient, errorMessageFor, WRITE_TIMEOUT_MS } from './client.js';
 import { getApiBaseUrl } from './config.js';
 
 const BASE = 'http://api.test';
@@ -149,6 +149,55 @@ describe('createApiClient.request', () => {
     const client = createApiClient({ baseUrl: null, fetchImpl });
     await expect(client.request('/api/health')).rejects.toMatchObject({ kind: 'config' });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('escrituras', () => {
+  it('POST sin cuerpo: ni body ni Content-Type', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, {}));
+    await clientWith(fetchImpl).request('/api/x', { method: 'POST' });
+    const init = fetchImpl.mock.calls[0][1];
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toEqual({ Accept: 'application/json' });
+  });
+
+  it('el tiempo máximo de escritura cubre la cola (15 s) y la transacción (30 s) del backend', () => {
+    expect(WRITE_TIMEOUT_MS).toBeGreaterThan(15000 + 30000);
+  });
+
+  it('una escritura usa WRITE_TIMEOUT_MS, no el tiempo de lectura', async () => {
+    vi.useFakeTimers();
+    try {
+      let aborted = false;
+      const fetchImpl = vi.fn((url, init) => new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => { aborted = true; reject(new DOMException('aborted', 'AbortError')); });
+      }));
+      const pending = clientWith(fetchImpl, { timeoutMs: 1000 }).request('/api/x', { method: 'PATCH', body: {} }).catch((e) => e);
+      await vi.advanceTimersByTimeAsync(1000 + 1);
+      expect(aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS);
+      expect(await pending).toMatchObject({ kind: 'timeout', ambiguous: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('escritura sin respuesta: error ambiguo que pide comprobar el estado', async () => {
+    const fetchImpl = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    const error = await clientWith(fetchImpl).request('/api/x', { method: 'POST', body: {} }).catch((e) => e);
+    expect(error).toMatchObject({ kind: 'network', ambiguous: true });
+    expect(error.message).toMatch(/pudo haberse aplicado/);
+  });
+
+  it('una lectura sin respuesta no es ambigua', async () => {
+    const fetchImpl = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    await expect(clientWith(fetchImpl).request('/api/x')).rejects.toMatchObject({ kind: 'network', ambiguous: false });
+  });
+
+  it('413 del backend: su mensaje público', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(413, { status: 'error', message: 'El cuerpo de la solicitud es demasiado grande.' }));
+    await expect(clientWith(fetchImpl).request('/api/elements', { method: 'POST', body: {} }))
+      .rejects.toMatchObject({ status: 413, message: 'El cuerpo de la solicitud es demasiado grande.', ambiguous: false });
   });
 });
 

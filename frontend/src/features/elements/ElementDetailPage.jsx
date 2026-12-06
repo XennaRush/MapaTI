@@ -1,26 +1,32 @@
+import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 
 import { Icon } from '../../components/common/Icon.jsx';
+import { Notice } from '../../components/common/Notice.jsx';
 import { ElementStatusBadge } from '../../components/common/StatusBadge.jsx';
 import { ErrorState, Skeleton } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { formatDateTime, kindLabel } from '../../utils/format.js';
-import { useElement } from './useElements.js';
+import { ElementForm } from './ElementForm.jsx';
+import { buildUpdatePayload, formValuesFromElement } from './elementForm.js';
+import { useElement, useUpdateElement } from './useElements.js';
+import { useElementStatusAction } from './useElementStatusAction.jsx';
 import styles from './elements.module.css';
 
 /**
- * Detalle de solo lectura de un elemento (GET /api/elements/:id). Las
- * relaciones, incidentes e impacto se incorporarán con sus módulos.
+ * Detalle de un elemento (GET /api/elements/:id) con edición (PATCH) y ciclo
+ * de vida (deactivate / reactivate). Las relaciones, incidentes e impacto se
+ * incorporarán con sus módulos.
  */
 export function ElementDetailPage() {
   const { id } = useParams();
   const location = useLocation();
   const query = useElement(id);
-  const backTo = `/elements${typeof location.state?.fromSearch === 'string' ? location.state.fromSearch : ''}`;
+  const fromSearch = typeof location.state?.fromSearch === 'string' ? location.state.fromSearch : '';
 
   return (
     <>
-      <Link to={backTo} className={styles.backLink}>
+      <Link to={`/elements${fromSearch}`} className={styles.backLink}>
         <Icon name="arrowLeft" size={16} />
         Volver a elementos
       </Link>
@@ -42,36 +48,116 @@ export function ElementDetailPage() {
           />
         </section>
       )}
-      {query.isSuccess && <ElementDetail element={query.data} />}
+      {query.isSuccess && (
+        // La clave reinicia el modo edición y los avisos al cambiar de elemento.
+        <ElementDetail key={query.data.id} element={query.data} startEditing={location.state?.edit === true} />
+      )}
     </>
   );
 }
 
-function ElementDetail({ element }) {
+function ElementDetail({ element, startEditing }) {
+  // Al editar se fija la versión de partida: los cambios se calculan sobre lo que el usuario vio.
+  const [editBase, setEditBase] = useState(startEditing ? element : null);
+  const [notice, setNotice] = useState(null);
+  const update = useUpdateElement();
+  const status = useElementStatusAction();
+  const editing = editBase !== null;
+
+  const startEdit = () => {
+    update.reset();
+    setNotice(null);
+    status.clearResult();
+    setEditBase(element);
+  };
+
+  const save = async (values) => {
+    const changes = buildUpdatePayload(editBase, values);
+    await update.mutateAsync({ id: element.id, changes });
+    setEditBase(null);
+    setNotice({ tone: 'success', title: 'Cambios guardados.' });
+  };
+
+  const cancelEdit = () => {
+    update.reset();
+    setEditBase(null);
+  };
+
   const rows = [
     ['Tipo', kindLabel(element.kind)],
+    ['Estado', <ElementStatusBadge key="status" status={element.status} />],
     ['Descripción', element.description],
     ['Ubicación', element.location],
     ['Identificador', <code key="id">{element.id}</code>],
     ['Fecha de alta', formatDateTime(element.createdAt)],
     ['Última modificación', formatDateTime(element.updatedAt)],
   ];
+  const statusPending = status.pendingId === element.id;
+
   return (
     <div className={styles.detailGrid}>
-      <section className={`${common.card} ${styles.detailCard}`} aria-label="Propiedades del elemento">
-        <h1 className={styles.detailTitle}>
-          {element.name}
-          <ElementStatusBadge status={element.status} />
-        </h1>
-        <dl className={styles.properties}>
-          {rows.map(([label, value]) => (
-            <div key={label} style={{ display: 'contents' }}>
-              <dt>{label}</dt>
-              <dd>{value ?? <span className={styles.muted}>—</span>}</dd>
+      <div className={styles.detailMain}>
+        {notice && !editing && <Notice tone={notice.tone} title={notice.title} onDismiss={() => setNotice(null)} />}
+        {status.result && !editing && (
+          <Notice tone={status.result.tone} title={status.result.title} details={status.result.details} assertive={status.result.assertive} onDismiss={status.clearResult}>
+            {status.result.message}
+          </Notice>
+        )}
+
+        <section className={`${common.card} ${styles.detailCard}`} aria-label={editing ? 'Editar elemento' : 'Propiedades del elemento'}>
+          <div className={styles.detailHeader}>
+            <h1 className={styles.detailTitle}>
+              {element.name}
+              <ElementStatusBadge status={element.status} />
+            </h1>
+            {!editing && (
+              <div className={styles.detailActions} role="group" aria-label="Acciones del elemento">
+                <button type="button" className={common.button} onClick={startEdit} disabled={statusPending}>
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  className={`${common.button} ${element.status === 'active' ? '' : common.buttonPrimary}`}
+                  onClick={() => status.start(element)}
+                  disabled={statusPending}
+                >
+                  {element.status === 'active'
+                    ? (statusPending ? 'Desactivando…' : 'Desactivar')
+                    : (statusPending ? 'Reactivando…' : 'Reactivar')}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {editing ? (
+            <div className={styles.editArea}>
+              {editBase.status === 'inactive' && (
+                <p className={styles.editNote}>El elemento está inactivo. Editarlo no cambia su estado.</p>
+              )}
+              <ElementForm
+                mode="edit"
+                initialValues={formValuesFromElement(editBase)}
+                onSubmit={save}
+                onCancel={cancelEdit}
+                pending={update.isPending}
+                serverError={update.error}
+                submitLabel="Guardar cambios"
+                pendingLabel="Guardando…"
+              />
             </div>
-          ))}
-        </dl>
-      </section>
+          ) : (
+            <dl className={styles.properties}>
+              {rows.map(([label, value]) => (
+                <div key={label} style={{ display: 'contents' }}>
+                  <dt>{label}</dt>
+                  <dd>{value ?? <span className={styles.muted}>—</span>}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
+      </div>
+
       <aside className={`${common.card} ${styles.detailCard}`} aria-label="Próximas secciones">
         <h2 className={styles.sectionTitle}>Próximamente en esta vista</h2>
         <ul className={styles.upcoming}>
@@ -80,6 +166,7 @@ function ElementDetail({ element }) {
           <li><Icon name="incidents" /><span><strong>Incidentes</strong>Incidentes registrados sobre el elemento.</span></li>
         </ul>
       </aside>
+      {status.dialog}
     </div>
   );
 }

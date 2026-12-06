@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { formatDateTime, formatDuration, kindLabel } from '../../utils/format.js';
+import { Notice } from './Notice.jsx';
 import { Pagination } from './Pagination.jsx';
 import { ElementStatusBadge } from './StatusBadge.jsx';
 import { EmptyState, ErrorState } from './ViewStates.jsx';
@@ -54,6 +55,24 @@ describe('Estados de vista', () => {
     render(<EmptyState title="Vacío" description="Nada aquí" />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('Nada aquí')).toBeInTheDocument();
+  });
+});
+
+describe('Notice', () => {
+  it('los errores son alertas; el resto, estado', () => {
+    const { rerender } = render(<Notice tone="danger" title="Fallo">Detalle</Notice>);
+    expect(screen.getByRole('alert')).toHaveTextContent('FalloDetalle');
+    rerender(<Notice tone="success" title="Hecho" />);
+    expect(screen.getByRole('status')).toHaveTextContent('Hecho');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('muestra los detalles y se puede cerrar', async () => {
+    const onDismiss = vi.fn();
+    render(<Notice tone="warning" title="Aviso" details={['Primera', 'Segunda']} onDismiss={onDismiss} />);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Primera', 'Segunda']);
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar aviso' }));
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 });
 

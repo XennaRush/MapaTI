@@ -1,10 +1,11 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useApiClient } from '../../services/api/ApiClientContext.jsx';
-import { getElement, listElements } from '../../services/api/elements.js';
+import { changeElementStatus, createElement, getElement, listElements, updateElement } from '../../services/api/elements.js';
 
 export const elementKeys = Object.freeze({
   all: ['elements'],
+  lists: ['elements', 'list'],
   list: (params) => ['elements', 'list', params],
   detail: (id) => ['elements', 'detail', id],
 });
@@ -28,5 +29,62 @@ export function useElement(id) {
   return useQuery({
     queryKey: elementKeys.detail(id),
     queryFn: ({ signal }) => getElement(client, id, { signal }),
+  });
+}
+
+/*
+ * Mutaciones. Política de caché común:
+ * - Éxito: el elemento devuelto por el backend se escribe en la caché del
+ *   detalle (sin otra petición) y se invalidan TODOS los listados, porque el
+ *   cambio puede alterar filtros, orden, totales y páginas.
+ * - 404, 409 o escritura ambigua (sin respuesta): el estado mostrado puede no
+ *   ser el real, así que se invalidan el detalle y los listados para volver a
+ *   leerlos del backend.
+ * Las mutaciones nunca se reintentan automáticamente (valor por defecto de
+ * TanStack Query): repetir una escritura es decisión del usuario.
+ */
+
+function refreshAfterUncertainError(queryClient, error, id) {
+  if (error?.ambiguous || error?.status === 404 || error?.status === 409) {
+    if (id) queryClient.invalidateQueries({ queryKey: elementKeys.detail(id) });
+    queryClient.invalidateQueries({ queryKey: elementKeys.lists });
+  }
+}
+
+function storeElement(queryClient, element) {
+  queryClient.setQueryData(elementKeys.detail(element.id), element);
+  queryClient.invalidateQueries({ queryKey: elementKeys.lists });
+}
+
+/** POST /api/elements. */
+export function useCreateElement() {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => createElement(client, input),
+    onSuccess: (element) => storeElement(queryClient, element),
+    onError: (error) => refreshAfterUncertainError(queryClient, error, null),
+  });
+}
+
+/** PATCH /api/elements/:id. Variables: { id, changes }. */
+export function useUpdateElement() {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, changes }) => updateElement(client, id, changes),
+    onSuccess: (element) => storeElement(queryClient, element),
+    onError: (error, { id }) => refreshAfterUncertainError(queryClient, error, id),
+  });
+}
+
+/** POST /api/elements/:id/deactivate | reactivate. Variables: { id, action }. */
+export function useChangeElementStatus() {
+  const client = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }) => changeElementStatus(client, id, action),
+    onSuccess: ({ element }) => storeElement(queryClient, element),
+    onError: (error, { id }) => refreshAfterUncertainError(queryClient, error, id),
   });
 }
