@@ -65,8 +65,9 @@ function LocationProbe() {
 /**
  * Monta la aplicación completa (rutas reales, router de datos en memoria) en
  * una URL inicial. `initialEntries` admite objetos { pathname, search, state }.
+ * `strict: true` lo envuelve en React.StrictMode (como main.jsx).
  */
-export function renderApp(path, { routes = {}, baseUrl = BASE_URL, state } = {}) {
+export function renderApp(path, { routes = {}, baseUrl = BASE_URL, state, strict = false } = {}) {
   const fetchMock = createFetchMock({ ...healthyRoutes, ...routes });
   const apiClient = createApiClient({ baseUrl, fetchImpl: fetchMock });
   const queryClient = createTestQueryClient();
@@ -78,6 +79,7 @@ export function renderApp(path, { routes = {}, baseUrl = BASE_URL, state } = {})
     <AppProviders apiClient={apiClient} queryClient={queryClient}>
       <RouterProvider router={router} />
     </AppProviders>,
+    { reactStrictMode: strict },
   );
   return { ...utils, fetchMock, queryClient, router };
 }

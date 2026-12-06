@@ -25,8 +25,8 @@ export const MODULES = Object.freeze([
     path: '/relationships',
     label: 'Relaciones',
     icon: 'relationships',
-    available: false,
-    summary: 'Vista global de las dependencias (DEPENDS_ON) y conexiones (CONNECTED_TO). Ya se gestionan desde el detalle de cada elemento.',
+    available: true,
+    summary: 'Mapa interactivo de dependencias (DEPENDS_ON) y conexiones (CONNECTED_TO), explorado paso a paso desde un elemento.',
     apiDoc: 'docs/arquitectura/api-relaciones.md',
   },
   {

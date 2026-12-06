@@ -13,6 +13,7 @@ Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + 
 | `api-tecnicos.md` | API mínima de `Technician`. |
 | `api-impacto.md` | Análisis de impacto (`GET /api/elements/:id/impact`): solo lectura, recorre `DEPENDS_ON`. |
 | `frontend.md` | Frontend: tecnologías, estructura, rutas, cliente HTTP, contratos consumidos, CORS, estilos, ejecución y pruebas. |
+| `graph-explorer.md` | Explorador gráfico de la infraestructura (`/relationships`, V1): Cytoscape.js, transformación, dirección, expansión progresiva, caché, accesibilidad, consistencia y limitaciones. |
 
 ## Arquitectura operativa: una sola instancia del backend
 
