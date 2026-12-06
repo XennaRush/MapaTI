@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El frontend y el análisis de impacto están pendientes.
+> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend está pendiente.
 
 ## Descripción general
 
@@ -53,7 +53,7 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | En desarrollo (detalle abajo) |
 | Frontend (React + Vite) | Pendiente |
-| Análisis de impacto | Pendiente |
+| Análisis de impacto | Implementado (backend) |
 
 Implementado en el backend:
 
@@ -62,6 +62,7 @@ Implementado en el backend:
 - Gestión de relaciones `DEPENDS_ON` (sin ciclos) y `CONNECTED_TO`.
 - Gestión de `Incident`: registro sobre un elemento (`OCCURRED_ON`), consulta, listado, transiciones de estado y asignación de técnico (`ASSIGNED_TO`).
 - Gestión de `Technician`: registro, consulta, listado, desactivación y reactivación.
+- Análisis de impacto (`GET /api/elements/:id/impact`): dependientes activos de un elemento por `DEPENDS_ON`, hasta 10 niveles, con detección de truncamiento. Validado contra AuraDB.
 - Validación de entradas, errores HTTP uniformes y cola global de escritura.
 - Pruebas automatizadas (`npm test` en `backend/`).
 
