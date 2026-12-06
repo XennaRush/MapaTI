@@ -7,7 +7,8 @@ Registrar y gestionar los incidentes del modelo: creación sobre un elemento (`O
 Fuera de alcance:
 
 - **Administración de `Technician`**: tiene su propia API mínima (registrar, consultar, listar, desactivar y reactivar), documentada en `api-tecnicos.md`. Aquí solo se describe la asignación.
-- Análisis de impacto (7, 8) y auditorías (9).
+- Análisis de impacto (7, 8): tiene su propia API, `GET /api/elements/:id/impact` (`api-impacto.md`). Para el elemento de un incidente se usa su `elementId` (`OCCURRED_ON`); el estado, la severidad y el técnico de los incidentes no intervienen en el cálculo (7.7).
+- Auditorías (9).
 
 **Estado de verificación:** probado con dobles de Neo4j (pruebas unitarias y HTTP dentro del proceso) y **validado contra AuraDB** (`MapaTI-Development`, Neo4j 5.27-aura) el 2026-12-06, mediante la API real con datos temporales eliminados al terminar. Alcance y resultados en «Validación en AuraDB». Con **dos instancias** del backend (fuera de la configuración soportada) se observaron incumplimientos de las garantías de concurrencia (ver «Concurrencia»).
 

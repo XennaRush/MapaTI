@@ -4,6 +4,8 @@ Endpoints implementados: registrar, consultar y listar elementos (etapas 1 y 2);
 
 No existe eliminación física de elementos (6.14): la baja es lógica, mediante la desactivación.
 
+Otras rutas bajo `/api/elements/:id`, documentadas aparte: relaciones (`api-relaciones.md`), incidentes del elemento (`api-incidentes.md`) y **análisis de impacto**, `GET /api/elements/:id/impact` (`api-impacto.md`).
+
 ## Estructura
 
 | Capa | Archivo | Responsabilidad |
