@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado, la gestión de elementos (inventario, registro, edición, desactivación y reactivación), la gestión de sus dependencias y conexiones desde el detalle de cada elemento, un explorador gráfico de la infraestructura (solo consulta), el análisis de impacto, en su pantalla y resaltado sobre el mapa, y la gestión de incidentes con asignación de técnicos existentes; la administración de Técnicos aún no tiene interfaz.
+> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas, y el análisis de impacto está validado contra AuraDB. Frontend (React + Vite) en desarrollo: ya están disponibles el panel de estado, la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis) y la gestión de incidentes (Incidents), con asignación de técnicos existentes. Pendiente: la administración completa de técnicos (Technicians).
 
 ## Descripción general
 
@@ -51,8 +51,8 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 | Etapa | Estado |
 |---|---|
 | Preparación del repositorio y estructura | Completada |
-| Backend (Express + Neo4j) | En desarrollo (detalle abajo) |
-| Frontend (React + Vite) | En desarrollo: panel, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto, gestión de incidentes (detalle abajo) |
+| Backend (Express + Neo4j) | Implementado (detalle abajo) |
+| Frontend (React + Vite) | En desarrollo. Disponible: panel, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto y gestión de incidentes. Pendiente: administración de técnicos (detalle abajo) |
 | Análisis de impacto | Implementado (backend y frontend) |
 
 Implementado en el backend:
