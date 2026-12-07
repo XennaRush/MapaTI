@@ -21,6 +21,19 @@ export const STATUS_LABELS = Object.freeze({
 export const kindLabel = (kind) => KIND_LABELS[kind] ?? kind;
 export const statusLabel = (status) => STATUS_LABELS[status] ?? status;
 
+/*
+ * Incidentes: gravedad y estado. Aquí, y no en features/incidents, porque los
+ * usa también el panel (fragmento inicial) sin descargar el módulo diferido
+ * de Incidentes. incidentModel.js los reexporta.
+ */
+export const SEVERITY_LABELS = Object.freeze({ low: 'Baja', medium: 'Media', high: 'Alta', critical: 'Crítica' });
+export const INCIDENT_STATUS_LABELS = Object.freeze({ open: 'Abierto', in_progress: 'En curso', resolved: 'Resuelto', closed: 'Cerrado' });
+/** Tono de la insignia de estado (Badge) de cada estado del ciclo de vida. */
+export const INCIDENT_STATUS_TONES = Object.freeze({ open: 'info', in_progress: 'warning', resolved: 'success', closed: 'neutral' });
+
+export const severityLabel = (severity) => SEVERITY_LABELS[severity] ?? severity;
+export const incidentStatusLabel = (status) => INCIDENT_STATUS_LABELS[status] ?? status;
+
 const dateTimeFormat = new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' });
 const numberFormat = new Intl.NumberFormat('es');
 

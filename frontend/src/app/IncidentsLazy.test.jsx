@@ -43,7 +43,7 @@ const h1 = (name) => screen.findByRole('heading', { level: 1, name });
 describe('Incidents UI con carga diferida', () => {
   it('Panel, Elementos y Análisis de impacto no la descargan; /incidents la descarga al navegar una sola vez para sus tres rutas', async () => {
     const { user } = setup('/');
-    expect(await h1('Panel de MapaTI')).toBeInTheDocument();
+    expect(await h1('Dashboard')).toBeInTheDocument();
     expect(lazy.loads).toBe(0);
 
     await user.click(navLink('Elementos'));

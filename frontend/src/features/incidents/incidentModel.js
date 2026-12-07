@@ -9,6 +9,7 @@ import {
   SORT_ORDERS,
 } from '../../services/api/contracts.js';
 import { isUuid } from '../../utils/uuid.js';
+import { incidentStatusLabel, INCIDENT_STATUS_LABELS, severityLabel, SEVERITY_LABELS } from '../../utils/format.js';
 import { normalizeSearch } from '../elements/listParams.js';
 
 /**
@@ -18,13 +19,9 @@ import { normalizeSearch } from '../elements/listParams.js';
  * documentadas para no ofrecer acciones que rechazaría.
  */
 
-/* ---------- Etiquetas (el valor enviado a la API no cambia) */
+/* ---------- Etiquetas (el valor enviado a la API no cambia). Definidas en utils/format.js. */
 
-export const SEVERITY_LABELS = Object.freeze({ low: 'Baja', medium: 'Media', high: 'Alta', critical: 'Crítica' });
-export const INCIDENT_STATUS_LABELS = Object.freeze({ open: 'Abierto', in_progress: 'En curso', resolved: 'Resuelto', closed: 'Cerrado' });
-
-export const severityLabel = (severity) => SEVERITY_LABELS[severity] ?? severity;
-export const incidentStatusLabel = (status) => INCIDENT_STATUS_LABELS[status] ?? status;
+export { incidentStatusLabel, INCIDENT_STATUS_LABELS, severityLabel, SEVERITY_LABELS };
 
 /** Nivel 1–4 de la gravedad (0 si no es del catálogo), para la representación visual. */
 export const severityLevel = (severity) => INCIDENT_SEVERITIES.indexOf(severity) + 1;

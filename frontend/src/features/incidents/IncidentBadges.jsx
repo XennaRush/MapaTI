@@ -1,5 +1,6 @@
 import { Badge } from '../../components/common/StatusBadge.jsx';
 import { INCIDENT_STATUSES } from '../../services/api/contracts.js';
+import { INCIDENT_STATUS_TONES } from '../../utils/format.js';
 import { incidentStatusLabel, lifecycleIndex, severityLabel, severityLevel } from './incidentModel.js';
 import styles from './incidents.module.css';
 
@@ -28,12 +29,10 @@ export function SeverityBadge({ severity, withLabel = false }) {
   );
 }
 
-const STATUS_TONES = { open: 'info', in_progress: 'warning', resolved: 'success', closed: 'neutral' };
-
 /** Estado del ciclo de vida: insignia redondeada con el texto del estado. */
 export function IncidentStatusBadge({ status, withLabel = false }) {
   return (
-    <Badge tone={STATUS_TONES[status] ?? 'neutral'}>
+    <Badge tone={INCIDENT_STATUS_TONES[status] ?? 'neutral'}>
       {withLabel && <span className="visually-hidden">Estado: </span>}
       {incidentStatusLabel(status)}
     </Badge>

@@ -12,6 +12,7 @@ Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + 
 | `api-incidentes.md` | API de `Incident`, `OCCURRED_ON` y `ASSIGNED_TO`. |
 | `api-tecnicos.md` | API de `Technician`: registro, consulta, listado, edición (`PATCH`), desactivación y reactivación. |
 | `api-impacto.md` | Análisis de impacto (`GET /api/elements/:id/impact`): solo lectura, recorre `DEPENDS_ON`. |
+| `api-dashboard.md` | Panel operativo (`GET /api/dashboard/summary`): solo lectura, contrato, definición de las métricas, consultas Cypher, límites, sin datos personales, consistencia de lectura, validación en AuraDB (grafo vacío) y limitaciones. |
 | `frontend.md` | Frontend: tecnologías, estructura, rutas, cliente HTTP, contratos consumidos, CORS, estilos, ejecución y pruebas. |
 | `graph-explorer.md` | Explorador gráfico de la infraestructura (`/relationships`, V1): Cytoscape.js, transformación, dirección, expansión progresiva, caché, accesibilidad, consistencia y limitaciones. |
 | `impact-analysis-ui.md` | Interfaz del análisis de impacto (V1): pantalla `/impact`, contrato consumido, resultados, truncamiento, overlay sobre el mapa (`impactId`), afectados fuera del mapa, caché, estados, accesibilidad y limitaciones. |

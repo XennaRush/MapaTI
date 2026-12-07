@@ -43,7 +43,7 @@ const h1 = (name) => screen.findByRole('heading', { level: 1, name });
 describe('Technician Management con carga diferida', () => {
   it('Panel, Elementos, Relaciones, Análisis de impacto e Incidentes (con su selector de técnicos) no la descargan; /technicians la descarga una vez para sus tres rutas', async () => {
     const { user } = setup('/');
-    await h1('Panel de MapaTI');
+    await h1('Dashboard');
     await user.click(navLink('Elementos'));
     await screen.findByRole('link', { name: 'NAS-01' });
     await user.click(navLink('Relaciones'));

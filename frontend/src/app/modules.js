@@ -10,7 +10,7 @@ export const MODULES = Object.freeze([
     label: 'Panel',
     icon: 'dashboard',
     available: true,
-    summary: 'Estado del backend y de la conexión con Neo4j.',
+    summary: 'Resumen operativo: elementos, incidentes activos, carga de los técnicos y estado del backend y de Neo4j.',
   },
   {
     key: 'elements',

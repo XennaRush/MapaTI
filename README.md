@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. Las API de relaciones, incidentes, técnicos (incluida la edición) y análisis de impacto están validadas contra AuraDB en campañas de integración con la API real. Frontend (React + Vite) implementado (V1): están disponibles el panel de estado, la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis), la gestión de incidentes (Incidents) y la administración de técnicos (Technicians). Las escrituras de la interfaz no se han ejecutado contra AuraDB desde el navegador.
+> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. Las API de relaciones, incidentes, técnicos (incluida la edición) y análisis de impacto están validadas contra AuraDB en campañas de integración con la API real. El panel operativo (`GET /api/dashboard/summary`, solo lectura) está validado contra AuraDB solo con un grafo vacío. Frontend (React + Vite) implementado (V1): están disponibles el panel operativo (Dashboard), la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis), la gestión de incidentes (Incidents) y la administración de técnicos (Technicians). Las escrituras de la interfaz no se han ejecutado contra AuraDB desde el navegador.
 
 ## Descripción general
 
@@ -52,7 +52,7 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 |---|---|
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | Implementado (detalle abajo) |
-| Frontend (React + Vite) | Implementado (V1): panel, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto, gestión de incidentes y administración de técnicos (detalle abajo) |
+| Frontend (React + Vite) | Implementado (V1): panel operativo, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto, gestión de incidentes y administración de técnicos (detalle abajo) |
 | Análisis de impacto | Implementado (backend y frontend) |
 
 Implementado en el backend:
@@ -63,6 +63,7 @@ Implementado en el backend:
 - Gestión de `Incident`: registro sobre un elemento (`OCCURRED_ON`), consulta, listado, transiciones de estado y asignación de técnico (`ASSIGNED_TO`).
 - Gestión de `Technician`: registro, consulta, listado, edición (`PATCH`), desactivación y reactivación. Validada contra AuraDB, también la edición (campaña del 2026-12-07).
 - Análisis de impacto (`GET /api/elements/:id/impact`): dependientes activos de un elemento por `DEPENDS_ON`, hasta 10 niveles, con detección de truncamiento. Validado contra AuraDB.
+- Panel operativo (`GET /api/dashboard/summary`): métricas agregadas de elementos, incidentes y técnicos, incidentes recientes y carga de los técnicos, sin datos personales. Solo lectura; validado contra AuraDB únicamente con el grafo vacío (detalle en `docs/arquitectura/api-dashboard.md`).
 - Validación de entradas, errores HTTP uniformes y cola global de escritura.
 - Pruebas automatizadas (`npm test` en `backend/`).
 
@@ -70,7 +71,11 @@ Implementado en el frontend (`frontend/`):
 
 - Base de la aplicación: React 19 + Vite, React Router, TanStack Query, CSS Modules. JavaScript, sin TypeScript.
 - Cliente HTTP centralizado (`VITE_API_BASE_URL`) con errores uniformes, sin exponer detalles internos.
-- **Panel**: estado real del backend (`GET /api/health`) y de Neo4j (`GET /api/health/neo4j`).
+- **Dashboard** (panel operativo, `/`), con `GET /api/dashboard/summary`, `GET /api/health` y `GET /api/health/neo4j`:
+  - cifras de elementos y técnicos (totales, activos, inactivos, por tipo) e incidentes (abiertos, en curso, activos, activos sin técnico), con enlaces a los listados filtrados cuando el filtro existe;
+  - distribución por gravedad (barras CSS con texto accesible), carga de los técnicos e incidentes recientes con enlaces al incidente, elemento y técnico;
+  - estado del backend y de Neo4j y accesos rápidos a los módulos;
+  - estados de carga, error con reintento, vacío con accesos para crear y disponibilidad parcial; botón «Actualizar» sin sondeo periódico; el resumen se invalida tras las escrituras de elementos, incidentes y técnicos.
 - **Gestión de elementos**:
   - inventario con búsqueda por nombre, filtros por tipo y estado, orden y paginación (`GET /api/elements`);
   - registro (`POST /api/elements`);
