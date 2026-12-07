@@ -3,6 +3,7 @@ import { DashboardPage } from '../features/dashboard/DashboardPage.jsx';
 import { ElementCreatePage } from '../features/elements/ElementCreatePage.jsx';
 import { ElementDetailPage } from '../features/elements/ElementDetailPage.jsx';
 import { ElementsPage } from '../features/elements/ElementsPage.jsx';
+import { ImpactAnalysisPage } from '../features/impact/ImpactAnalysisPage.jsx';
 import { ModulePlaceholderPage, NotFoundPage } from '../features/modules/ModulePlaceholderPage.jsx';
 
 /**
@@ -12,6 +13,7 @@ import { ModulePlaceholderPage, NotFoundPage } from '../features/modules/ModuleP
  *
  * El explorador gráfico (/relationships) se carga bajo demanda (`lazy`):
  * Cytoscape.js solo se descarga al abrirlo y no pesa en el resto de la aplicación.
+ * El análisis de impacto (/impact) no usa Cytoscape: se carga con la aplicación.
  */
 export const appRoutes = [
   {
@@ -30,7 +32,7 @@ export const appRoutes = [
           return { Component: GraphExplorerPage };
         },
       },
-      { path: 'impact', element: <ModulePlaceholderPage moduleKey="impact" /> },
+      { path: 'impact', element: <ImpactAnalysisPage /> },
       { path: 'incidents', element: <ModulePlaceholderPage moduleKey="incidents" /> },
       { path: 'technicians', element: <ModulePlaceholderPage moduleKey="technicians" /> },
       { path: '*', element: <NotFoundPage /> },

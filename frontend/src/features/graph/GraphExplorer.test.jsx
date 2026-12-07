@@ -108,6 +108,8 @@ describe('Selector del elemento raíz', () => {
   it('busca sin filtro de estado, ordenado por nombre y paginado; muestra activos e inactivos con su UUID', async () => {
     const { user, requests } = setup('/relationships');
     expect(await screen.findByRole('heading', { level: 2, name: 'Elige el elemento raíz' })).toBeInTheDocument();
+    // La consulta del listado se lanza en un efecto: puede no haber salido aún cuando aparece el encabezado.
+    await waitFor(() => expect(requests('GET', '/api/elements')).not.toHaveLength(0));
     const first = requests('GET', '/api/elements')[0].url.searchParams;
     expect(Object.fromEntries(first)).toEqual({ page: '1', limit: '20', sortBy: 'name', sortOrder: 'asc' });
 

@@ -1,13 +1,14 @@
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useCallback } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 
 import { ErrorState, PageHeader, Skeleton } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
+import { isUuid } from '../../utils/uuid.js';
+import { mapWithImpact } from '../impact/impactModel.js';
 import { useElement } from '../elements/useElements.js';
 import { GraphExplorer } from './GraphExplorer.jsx';
 import { RootPicker } from './RootPicker.jsx';
 import styles from './graph.module.css';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * /relationships: explorador gráfico de la infraestructura.
@@ -15,13 +16,31 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * - `?rootId=<uuid>`: se recupera el elemento (GET /api/elements/:id) y el
  *   mapa empieza solo con él. El enlace se puede compartir.
  * - `rootId` mal formado o inexistente: error y opción de elegir otro.
+ * - `&impactId=<uuid>` (opcional): análisis de impacto de ese elemento sobre
+ *   el mapa (puede ser la raíz u otro). Sin `rootId`, `impactId` hace de raíz
+ *   y la URL se completa con ambos. Analizar otro nodo o limpiar el análisis
+ *   cambia solo `impactId` (sin añadir entradas al historial), y el mapa sigue
+ *   montado: no se reinicia.
  */
 export function GraphExplorerPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const rawRootId = params.get('rootId');
+  const rawImpactId = params.get('impactId');
 
   const pick = (element) => navigate(`/relationships?rootId=${encodeURIComponent(element.id)}`);
+  const setImpactId = useCallback((id) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (id) next.set('impactId', id);
+      else next.delete('impactId');
+      return next;
+    }, { replace: true });
+  }, [setParams]);
+
+  if (rawRootId === null && rawImpactId !== null) {
+    return <Navigate replace to={mapWithImpact(rawImpactId)} />;
+  }
 
   return (
     <>
@@ -31,15 +50,17 @@ export function GraphExplorerPage() {
         actions={rawRootId !== null && <Link to="/relationships" className={common.button}>Cambiar elemento raíz</Link>}
       />
       {rawRootId === null && <RootPicker onPick={pick} />}
-      {rawRootId !== null && !UUID.test(rawRootId) && (
+      {rawRootId !== null && !isUuid(rawRootId) && (
         <InvalidRoot title="Identificador no válido" message="El enlace no contiene un identificador de elemento válido." />
       )}
-      {rawRootId !== null && UUID.test(rawRootId) && <RootLoader key={rawRootId.toLowerCase()} rootId={rawRootId.toLowerCase()} />}
+      {rawRootId !== null && isUuid(rawRootId) && (
+        <RootLoader key={rawRootId.toLowerCase()} rootId={rawRootId.toLowerCase()} impactId={rawImpactId} onImpactChange={setImpactId} />
+      )}
     </>
   );
 }
 
-function RootLoader({ rootId }) {
+function RootLoader({ rootId, impactId, onImpactChange }) {
   const query = useElement(rootId);
   if (query.isPending) {
     return (
@@ -60,7 +81,7 @@ function RootLoader({ rootId }) {
       />
     );
   }
-  return <GraphExplorer key={query.data.id} root={query.data} />;
+  return <GraphExplorer key={query.data.id} root={query.data} impactId={impactId} onImpactChange={onImpactChange} />;
 }
 
 function InvalidRoot({ title, message, error, onRetry, retrying }) {

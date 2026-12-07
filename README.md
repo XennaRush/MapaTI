@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado, la gestión de elementos (inventario, registro, edición, desactivación y reactivación), la gestión de sus dependencias y conexiones desde el detalle de cada elemento y un explorador gráfico de la infraestructura (solo consulta); el resto de módulos aún no tiene interfaz.
+> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado, la gestión de elementos (inventario, registro, edición, desactivación y reactivación), la gestión de sus dependencias y conexiones desde el detalle de cada elemento, un explorador gráfico de la infraestructura (solo consulta) y el análisis de impacto, en su pantalla y resaltado sobre el mapa; Incidentes y Técnicos aún no tienen interfaz.
 
 ## Descripción general
 
@@ -52,8 +52,8 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 |---|---|
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | En desarrollo (detalle abajo) |
-| Frontend (React + Vite) | En desarrollo: panel, gestión de elementos y de sus relaciones, explorador gráfico (detalle abajo) |
-| Análisis de impacto | Implementado (backend) |
+| Frontend (React + Vite) | En desarrollo: panel, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto (detalle abajo) |
+| Análisis de impacto | Implementado (backend y frontend) |
 
 Implementado en el backend:
 
@@ -92,9 +92,15 @@ Implementado en el frontend (`frontend/`):
   - no es una fotografía simultánea de toda la infraestructura: cada elemento se consulta por separado y se actualiza a mano.
 
   Detalles en `docs/arquitectura/graph-explorer.md`.
+- **Análisis de impacto** (`/impact`), con `GET /api/elements/:id/impact` (solo consulta):
+  - elección del elemento que falla con un selector paginado (nombre, tipo, estado, UUID) o con `?elementId=`, y desde el detalle del elemento («Analizar impacto»);
+  - ejecución bajo demanda; resumen, afectados directos e indirectos con su profundidad, resultado truncado (límite de 10 niveles) y elemento inactivo (`ELEMENT_INACTIVE`) sin presentarlo como «0 afectados»;
+  - sobre el mapa (`/relationships?rootId=…&impactId=…`): el elemento analizado y los afectados cargados se resaltan; los no cargados se listan aparte, sin inventar nodos ni relaciones. «Limpiar análisis» lo retira sin reiniciar el mapa.
+
+  Detalles en `docs/arquitectura/impact-analysis-ui.md`.
 - Pruebas automatizadas (`npm test` en `frontend/`).
 
-Pendiente en el frontend: Análisis de impacto, Incidentes y Técnicos. Aparecen en la navegación como «En desarrollo» y no son pantallas funcionales.
+Pendiente en el frontend: Incidentes y Técnicos. Aparecen en la navegación como «En desarrollo» y no son pantallas funcionales.
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 

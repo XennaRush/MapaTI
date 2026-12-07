@@ -26,12 +26,13 @@ export function useElementList(params) {
   });
 }
 
-/** GET /api/elements/:id. */
-export function useElement(id) {
+/** GET /api/elements/:id. `enabled: false` no consulta (p. ej. si el dato ya se conoce por otra vía). */
+export function useElement(id, { enabled = true } = {}) {
   const client = useApiClient();
   return useQuery({
     queryKey: elementKeys.detail(id),
     queryFn: ({ signal }) => getElement(client, id, { signal }),
+    enabled,
   });
 }
 

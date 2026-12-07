@@ -121,6 +121,26 @@
   background: var(--color-accent-soft);
 }
 
+.legendAnalyzed {
+  border: 2px solid var(--color-danger);
+  background: var(--color-text);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px);
+}
+
+.legendDirect {
+  border: 3px solid var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.legendIndirect {
+  border: 2px dotted var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
+.legendNone {
+  opacity: 0.45;
+}
+
 .consistency {
   margin: 0;
   font-size: var(--text-xs);
@@ -323,88 +343,50 @@
   font-size: var(--text-xs);
 }
 
-/* ---------- Selector de raíz */
-.picker {
-  padding: var(--space-5);
+/* ---------- Análisis de impacto en el mapa */
+.impactPanel {
+  padding: var(--space-4);
   display: grid;
   gap: var(--space-3);
 }
 
-.pickerTitle {
-  font-size: var(--text-md);
-  font-weight: 650;
+.impactHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-.pickerLabel {
+.analyzed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--color-danger);
+  border-radius: var(--radius-md);
+}
+
+.analyzedLabel {
+  margin: 0;
   font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--color-text-muted);
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  color: var(--color-danger);
 }
 
-.pickerSearch {
-  position: relative;
-  max-width: 480px;
-}
-
-.pickerSearchIcon {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--color-text-subtle);
-  pointer-events: none;
-}
-
-.pickerInput {
-  width: 100%;
-  height: 34px;
-  padding: 0 var(--space-3) 0 34px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.pickerError {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-  font-size: var(--text-sm);
-}
-
-.pickerList {
-  list-style: none;
+.analyzedName {
   margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2);
-}
-
-.pickerItem {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.pickerItemMain {
   display: grid;
   gap: 2px;
-  min-width: 0;
 }
 
-.pickerPager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
+.impactText {
+  flex-basis: 100%;
+  font-weight: 600;
+  color: var(--color-text);
 }
 
 .loadingRoot {
@@ -430,7 +412,6 @@
 }
 
 @media (max-width: 560px) {
-  .pickerItem,
   .nodeItem {
     flex-direction: column;
     align-items: stretch;

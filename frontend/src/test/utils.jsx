@@ -161,6 +161,7 @@ export function createElementsBackend(initial = [], { dependencies = [], connect
     const target = items.find((e) => e.id === id);
     if (!target) return notFound();
     if (action === 'dependencies' || action === 'connections') return relationships(method, target, action, parts[4], init);
+    if (action === 'impact' && method === 'GET' && parts.length === 4) return jsonResponse(200, impact(target));
     if (!action && method === 'GET') return jsonResponse(200, { status: 'ok', data: target });
     if (!action && method === 'PATCH') {
       for (const [k, v] of Object.entries(JSON.parse(init.body))) {
@@ -234,6 +235,50 @@ export function createElementsBackend(initial = [], { dependencies = [], connect
       return new Response(null, { status: 204 });
     }
     return error(404, 'Recurso no encontrado.');
+  }
+
+  /**
+   * Análisis de impacto con la semántica de api-impacto.md (referencia, como
+   * backend/test/helpers/fake-impact-graph.js): búsqueda en anchura desde F por
+   * DEPENDS_ON invertido, solo por elementos activos; distancia mínima;
+   * hasta 10 niveles; truncado si y solo si algún dependiente está a 11.
+   * Orden: depth, name por código de carácter, id.
+   */
+  function impact(failed) {
+    const LIMIT = 10;
+    if (failed.status !== 'active') {
+      return {
+        status: 'ok',
+        data: { elementId: failed.id, analyzed: false, affected: [], depthLimit: LIMIT, truncated: null },
+        warnings: [{ code: 'ELEMENT_INACTIVE', message: 'No se ejecutó el análisis porque el elemento está inactivo y no forma parte de la infraestructura vigente.' }],
+      };
+    }
+    const dist = new Map([[failed.id, 0]]);
+    let frontier = [failed.id];
+    for (let d = 1; d <= LIMIT + 1 && frontier.length > 0; d += 1) {
+      const next = [];
+      for (const id of frontier) {
+        for (const [dependent, required] of deps) {
+          if (required !== id || dist.has(dependent) || find(dependent)?.status !== 'active') continue;
+          dist.set(dependent, d);
+          next.push(dependent);
+        }
+      }
+      frontier = next;
+    }
+    const codeOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    const affected = [...dist].filter(([, d]) => d >= 1 && d <= LIMIT)
+      .map(([id, depth]) => {
+        const e = find(id);
+        return { id, name: e.name, kind: e.kind, depth, impactType: depth === 1 ? 'direct' : 'indirect' };
+      })
+      .sort((a, b) => a.depth - b.depth || codeOrder(a.name, b.name) || codeOrder(a.id, b.id));
+    const truncated = [...dist.values()].some((d) => d === LIMIT + 1);
+    return {
+      status: 'ok',
+      data: { elementId: failed.id, analyzed: true, affected, depthLimit: LIMIT, truncated },
+      warnings: truncated ? [{ code: 'IMPACT_TRUNCATED', message: 'El análisis es parcial: existen dependientes activos a más de 10 niveles que no aparecen en el resultado.' }] : [],
+    };
   }
 
   return { items, deps, conns, handler };

@@ -17,7 +17,8 @@ import styles from './elements.module.css';
 /**
  * Detalle de un elemento (GET /api/elements/:id) con edición (PATCH) y ciclo
  * de vida (deactivate / reactivate) y el área «Relaciones» (dependencias y
- * conexiones). Los incidentes y el análisis de impacto se incorporarán con sus módulos.
+ * conexiones). Enlaza con el mapa (/relationships) y con el análisis de
+ * impacto (/impact). Los incidentes se incorporarán con su módulo.
  */
 export function ElementDetailPage() {
   const { id } = useParams();
@@ -130,6 +131,10 @@ function ElementDetail({ element, startEditing, fromSearch }) {
                   <Icon name="relationships" size={16} />
                   Explorar en mapa
                 </Link>
+                <Link to={`/impact?elementId=${element.id}`} className={common.button}>
+                  <Icon name="impact" size={16} />
+                  Analizar impacto
+                </Link>
               </div>
             )}
           </div>
@@ -168,7 +173,6 @@ function ElementDetail({ element, startEditing, fromSearch }) {
       <aside className={`${common.card} ${styles.detailCard}`} aria-label="Próximas secciones">
         <h2 className={styles.sectionTitle}>Próximamente en esta vista</h2>
         <ul className={styles.upcoming}>
-          <li><Icon name="impact" /><span><strong>Análisis de impacto</strong>Elementos afectados si este elemento falla.</span></li>
           <li><Icon name="incidents" /><span><strong>Incidentes</strong>Incidentes registrados sobre el elemento.</span></li>
         </ul>
       </aside>
