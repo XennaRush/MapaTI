@@ -2,6 +2,8 @@
 
 **Estado: diseño.** No se ha desplegado nada ni se ha conectado a AuraDB en esta fase.
 
+**Fuera del alcance académico** (`README.md`): este documento es la referencia para exponer MapaTI en producción. De él, la implementación académica solo usa lo que necesitan las fases 1–3 (cookies `Secure` si se despliega, mismo origen, una sola instancia). El resto son mejoras futuras.
+
 Convenciones: **H** hecho verificado · **I** inferencia · **R** recomendación · **NV** no verificado.
 
 ## 1. Backend: estado actual y propuestas
@@ -41,7 +43,7 @@ Nivel actual de la instancia MapaTI-Development: **NV** (el servidor informa `5.
 | Mínimo privilegio | Si el nivel lo permite: un usuario de aplicación sin privilegios de administración de BD (sin gestión de usuarios ni de índices); las restricciones e índices los aplica `db:init` con una credencial administrativa usada solo en mantenimiento. Si no lo permite, aceptar el riesgo y compensarlo con rotación y control del secreto. |
 | Rotación | Rotar la contraseña al menos al cambiar de personas con acceso y tras cualquier sospecha; procedimiento: cambiar en Aura → actualizar el secreto → reiniciar la única instancia (reinicio = breve indisponibilidad, sesiones cerradas). |
 | Conectividad | `neo4j+s://` obligatorio. Filtrado de IP o endpoint privado si el nivel lo ofrece. |
-| Restricciones | Las cuatro de unicidad existentes (`element_id_unique`, `incident_id_unique`, `technician_id_unique`, `technician_email_unique`) + las de v0.4 (`AuditEvent.id`, `UserAccount.id`, `(issuer, subject)`). |
+| Restricciones | Las cuatro de unicidad existentes (`element_id_unique`, `incident_id_unique`, `technician_id_unique`, `technician_email_unique`) + las de v0.4 (`UserAccount.id`, `(issuer, subject)`, `AuditEvent.id`; `propuesta-modelo-v0.4.md`, §5). |
 | Copias y recuperación | Producción en un nivel con copias automáticas; snapshot manual antes de cada migración (`db:init`, v0.4). Prueba de restauración en una instancia aparte antes de salir a producción. |
 | Entornos | Instancias separadas para desarrollo y producción, con credenciales distintas. Nunca pruebas de integración contra producción. |
 | Acceso directo | Acceso a la consola de Aura limitado, con MFA; nadie modifica datos de producción con Cypher directo salvo procedimiento documentado (saltarse la API salta la cola, la validación y la auditoría). |

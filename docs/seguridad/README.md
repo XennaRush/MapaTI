@@ -1,6 +1,8 @@
 # Seguridad de MapaTI
 
-**Estado: diseño (Security Architecture V1).** Autenticación, autorización y auditoría **no están implementadas**. Hoy cualquier cliente con acceso de red al backend puede leer y modificar todos los datos: MapaTI solo debe ejecutarse en entornos locales de confianza hasta completar al menos las fases 0–2 del plan.
+**Estado: diseño (Security Architecture V1), cerrado para el alcance académico y pendiente de revisión final.** Autenticación, autorización y auditoría **no están implementadas**. Hoy cualquier cliente con acceso de red al backend puede leer y modificar todos los datos: MapaTI solo debe ejecutarse en entornos locales de confianza hasta completar al menos las fases 1–2 del roadmap académico.
+
+MapaTI es un **proyecto académico** (proyecto final universitario). Lo que se implementará está en «Alcance académico de implementación»; el resto del análisis (amenazas, comparativa de proveedores, plan completo, preparación para producción) se conserva como evidencia del diseño y como referencia para un entorno de producción.
 
 Auditoría realizada sobre `develop` `522db56` (2026-12-07), sin conectar a AuraDB ni instalar dependencias. Cada documento separa **hechos verificados**, **inferencias** y **recomendaciones**.
 
@@ -12,9 +14,58 @@ Auditoría realizada sobre `develop` `522db56` (2026-12-07), sin conectar a Aura
 | `permissions-matrix-v1.md` | Inventario de los 33 endpoints (tipo, recurso, riesgo, sensibilidad), roles, matriz endpoint × rol, autorización centralizada con denegación por defecto y administración de usuarios. |
 | `auth-architecture-v1.md` | Separación `Technician` / cuenta de usuario, comparativa de proveedores (Supabase Auth, Clerk, Auth0, Keycloak, ZITADEL), passkeys en Auth0 y administradores (§3.1), Supabase OAuth 2.1 Server frente al BFF (§3.2), arquitectura BFF con OIDC y cookie `HttpOnly`, flujos, CSRF, frontend, desarrollo y producción. |
 | `audit-trail-architecture-v1.md` | Eventos, estructura, alternativas de persistencia, recomendación (Neo4j en la misma transacción), datos que nunca se registran, política ante fallos y retención. |
-| `production-readiness-v1.md` | Backend (entorno, CORS, cabeceras, limitación, tiempos, registros, health), AuraDB, frontend (CSP), despliegue de una instancia y lista de comprobación. |
+| `production-readiness-v1.md` | Referencia para producción (fuera del alcance académico): backend (entorno, CORS, cabeceras, limitación, tiempos, registros, health), AuraDB, frontend (CSP), despliegue de una instancia y lista de comprobación. |
 | `adr-001-arquitectura-seguridad-v1.md` | Registro de las decisiones arquitectónicas principales. |
-| `propuesta-modelo-v0.4.md` | Propuesta (no aprobada) de `UserAccount`, `AuditEvent` y `REPRESENTS`. El modelo oficial sigue siendo v0.3. |
+| `propuesta-modelo-v0.4.md` | Especificación mínima (no aprobada) de `UserAccount`, `AuditEvent` y `REPRESENTS` para el alcance académico. El modelo oficial sigue siendo v0.3. |
+
+## Alcance académico de implementación
+
+Objetivo: demostrar con funcionalidades reales autenticación OIDC, identidad de usuarios, autorización por roles, protección de endpoints, sesiones, auditoría de operaciones y transacciones en Neo4j. No se pretende una plataforma empresarial ni lista para comercializarse.
+
+### Funcionalidades que sí implementaremos
+
+1. **Autenticación real con Auth0 Free y OIDC** (Authorization Code + PKCE, backend como cliente confidencial con `openid-client`). No es una pantalla de inicio de sesión simulada. MapaTI no almacena contraseñas.
+2. **Tres roles**: `admin`, `operator`, `viewer`, administrados por MapaTI (no por Auth0). Se conservan las restricciones principales: `viewer` sin `email` de técnicos, escritura de técnicos y eliminación de incidentes solo `admin` (`permissions-matrix-v1.md`).
+3. **Autorización centralizada en Express**: `authorize(permiso)` con tabla de permisos y denegación por defecto.
+4. **Protección visual de rutas y operaciones en React** según los permisos de `GET /api/me` (la seguridad real sigue en el backend).
+5. **Sesiones administradas por el backend**, compatibles con una sola instancia:
+   - cookie de sesión opaca `HttpOnly`, `SameSite=Lax`, `Secure` en producción;
+   - expiración por inactividad de 30 minutos y absoluta de 12 horas;
+   - almacenamiento en memoria del proceso, con limpieza periódica de sesiones caducadas;
+   - **reiniciar el backend cierra todas las sesiones**, y el diseño **depende de mantener una sola instancia**. No se añade almacenamiento distribuido de sesiones.
+6. **Registro de operaciones importantes en Neo4j** (`AuditEvent`), dentro de la misma transacción que la escritura auditada, con política append-only de la aplicación (no inmutable frente a un administrador de Neo4j).
+
+Cuentas: `UserAccount` separada de `Technician` (vínculo opcional `REPRESENTS`), dadas de alta por un script de línea de comandos con la identidad (`issuer`, `subject`) de Auth0. Especificación mínima en `propuesta-modelo-v0.4.md`.
+
+**Sobre Auth0 Free**: es una elección para la **demostración académica** (OIDC estándar, páginas de inicio de sesión alojadas, 25 000 MAU). **No se afirma que Auth0 Free incluya Pro MFA**: según su página de precios, los «Pro MFA Factors» no están disponibles en Free (`auth-architecture-v1.md`, §3 y §3.1). La demostración no exige MFA ni passkeys.
+
+### Características que quedan como mejoras futuras
+
+Documentadas en el análisis, **no se implementarán** en el alcance académico:
+
+- MFA obligatorio.
+- Passkeys obligatorias para administradores (`auth-architecture-v1.md`, §3.1).
+- Administración avanzada de usuarios (interfaz y API de `permissions-matrix-v1.md`, §6).
+- Invitaciones complejas.
+- Recuperación administrativa avanzada.
+- Auditoría externa inmutable (`audit-trail-architecture-v1.md`, §4.1).
+- SIEM.
+- Alta disponibilidad.
+- Despliegue distribuido.
+- Políticas empresariales de retención.
+- Configuración avanzada de infraestructura y AuraDB (`production-readiness-v1.md`).
+- Endurecimiento de producción de la antigua fase 0 (limitación de frecuencia, registros estructurados con redacción, `trust proxy`), salvo lo que necesiten las fases 1–3.
+
+## Roadmap de implementación académica
+
+Cada fase empieza solo con instrucciones explícitas. No se ha desarrollado ninguna.
+
+| Fase | Alcance | Resultado demostrable |
+|---|---|---|
+| **1. Authentication Foundation** | Integración con Auth0 (tenant de desarrollo), OIDC con `openid-client`, sesiones del backend (cookie, caducidades, limpieza), `UserAccount` (migración v0.4 mínima tras su aprobación), script de cuentas, `GET /api/me`, proxy de Vite para el mismo origen. | Iniciar y cerrar sesión con Auth0; una cuenta no habilitada o desactivada no entra; las rutas de `/api` responden 401 sin sesión. |
+| **2. RBAC** | Roles, tabla de permisos, middleware `authorize()` con denegación por defecto, protección de todos los endpoints (incluido `GET /api/health/neo4j`), ocultación de `email` a `viewer`, restricciones por rol en el frontend. | Cada endpoint × rol devuelve el código esperado; la interfaz oculta lo que el rol no puede hacer. |
+| **3. Audit Trail** | `AuditEvent` en las escrituras importantes, en la misma transacción (`runWrite`), eventos `denied` para escrituras rechazadas, consulta básica `GET /api/admin/audit` (solo `admin`). | Una operación crea exactamente un evento; una transacción revertida no deja evento; el administrador consulta el historial por fecha, recurso o actor. |
+| **4. Demo Readiness** | Cuentas de prueba para cada rol, escenarios demostrables, comprobación integral de permisos, documentación técnica para la exposición. | Guion de demostración reproducible con los tres roles. |
 
 ## Resumen de la arquitectura propuesta
 
@@ -29,32 +80,34 @@ flowchart TB
     S --> W[runWrite + cola global<br/>+ AuditEvent en la misma transacción]
   end
   SPA -- "/api, /auth (mismo origen)" --> A
-  Backend -- OIDC Authorization Code + PKCE --> IdP[IdP OIDC<br/>provisional: Auth0, D-1 pendiente]
+  Backend -- OIDC Authorization Code + PKCE --> IdP[IdP OIDC<br/>Auth0 Free, demostración]
   W --> N[(Neo4j AuraDB<br/>v0.3 + v0.4 propuesto)]
 ```
 
 ## Decisiones
 
-Estado de cada punto tras la revisión del 2026-12-07. «Confirmada» significa recomendación aceptada para el diseño; **ninguna está implementada**.
+Estado tras el cierre del diseño académico (2026-12-07). «Confirmada» significa aceptada para el diseño; **ninguna está implementada**.
 
-| ID | Decisión | Estado | Recomendación |
+| ID | Decisión | Estado | Alcance académico |
 |---|---|---|---|
-| D-1 | Proveedor de identidad | **Pendiente** del *spike* | Provisional: Auth0 Free, solo vía OIDC, **condicionado** a poder exigir passkey a los administradores sin alternativa menos segura (`auth-architecture-v1.md`, §3.1: en el IdP no es posible; solo un control compensatorio por verificar). Si no se cumple, evaluar Auth0 Essentials o Supabase Pro (OAuth 2.1 Server, §3.2) antes de elegir. Salida: Keycloak. |
-| D-2 | Modelo v0.4 (`UserAccount`, `AuditEvent`, `REPRESENTS`) | Propuesta conservada, pendiente de especificación definitiva | `propuesta-modelo-v0.4.md`. No se crea `modelo-grafo-v0.4.md` todavía. |
+| D-1 | Proveedor de identidad | Confirmada para la demostración | Auth0 Free vía OIDC estándar, sin MFA ni passkeys obligatorias. Imponer passkeys a administradores (§3.1), Auth0 Essentials o Supabase Pro (§3.2) quedan como evaluación para producción. Salida: Keycloak u otro IdP OIDC. |
+| D-2 | Modelo v0.4 | Especificación mínima redactada, pendiente de revisión | `propuesta-modelo-v0.4.md`: `UserAccount`, `AuditEvent`, `REPRESENTS`. No se crea `modelo-grafo-v0.4.md` ni se migra todavía. |
 | D-3 | Cliente OIDC del backend | Confirmada | `openid-client`. |
-| D-4 | Sesiones | Confirmada **solo para el piloto** | En memoria, con caducidad por inactividad (30 min), TTL absoluto (12 h), límite por cuenta y global, y limpieza periódica (`auth-architecture-v1.md`, §4). Se cierran al reiniciar. |
-| D-5 | Topología | Confirmada | Mismo origen mediante proxy inverso (y proxy de Vite en desarrollo); `VITE_API_BASE_URL` pasará a ruta relativa. |
-| D-6 | Privacidad de técnicos | Confirmada | `viewer` sin `email`; `name` (dato personal de uso operativo) y `specialty` (reclasificada como interna, S2) visibles para usuarios autenticados. El contrato actual no cambia hasta la fase 2. |
-| D-7 | Eliminación de incidentes `open` | Confirmada | Exclusiva de `admin`, auditada con copia de los campos no sensibles. |
-| D-8 | Auditoría | Confirmada | Fallo cerrado para las escrituras del dominio y de cuentas, evento en la misma transacción. Append-only solo por política de la aplicación; no resiste a quien controle Neo4j (`audit-trail-architecture-v1.md`, §4.1). |
-| D-9 | Retención | Confirmada como **provisional** | Eventos 1 año, registros 30 días, IP truncada en los eventos; sujeto a la política de la organización. |
-| D-10 | Limitación de frecuencia | Confirmada | `express-rate-limit` con almacén en memoria (una instancia). |
-| D-11 | Health checks | Confirmada | `GET /api/health`: liveness pública mínima. `GET /api/health/neo4j`: autenticado (`system:health`). Cambio de contrato en la fase 2. |
-| D-12 | Nivel de AuraDB de producción | **Aplazada** | Hasta definir el entorno de producción y su presupuesto. |
+| D-4 | Sesiones | Confirmada para el piloto | En memoria, cookie `HttpOnly` `SameSite=Lax` (`Secure` en producción), inactividad 30 min, absoluta 12 h, limpieza periódica. Se cierran al reiniciar; una sola instancia. |
+| D-5 | Topología | Confirmada | Mismo origen (proxy de Vite en desarrollo; proxy inverso si se despliega). |
+| D-6 | Privacidad de técnicos | Confirmada | `viewer` sin `email`; `name` y `specialty` visibles para usuarios autenticados. Cambio de contrato en la fase 2. |
+| D-7 | Eliminación de incidentes `open` | Confirmada | Solo `admin`. |
+| D-8 | Auditoría | Confirmada | `AuditEvent` en Neo4j en la misma transacción; fallo cerrado para escrituras del dominio; append-only por política de la aplicación. |
+| D-9 | Retención | Mejora futura | Sin purga en la demostración (los eventos se conservan). Valores de referencia para producción: eventos 1 año, registros 30 días, sujetos a política organizacional. |
+| D-10 | Limitación de frecuencia | Mejora futura | `express-rate-limit` cuando se endurezca para producción; fuera del alcance académico. |
+| D-11 | Health checks | Confirmada | `GET /api/health` pública mínima; `GET /api/health/neo4j` autenticado (fase 2). |
+| D-12 | Nivel de AuraDB de producción | Aplazada | Mejora futura; la demostración usa la instancia actual. |
 
 Discrepancia detectada: la especificación de esta fase menciona Zustand como gestor de estado, pero el frontend no lo usa (H: `frontend/package.json` solo tiene `@tanstack/react-query`, `cytoscape`, `react`, `react-dom`, `react-router`). El diseño no lo necesita: la identidad viene de `GET /api/me` a través de TanStack Query.
 
-## Plan de implementación
+## Plan completo de referencia (producción)
+
+Plan original de Security Architecture V1, conservado como referencia para un entorno de producción. **Para la implementación académica rige el roadmap anterior**; las fases de este plan no se ejecutarán tal cual.
 
 Reorganizado respecto a la propuesta inicial: se añade una **fase 0** de endurecimiento sin dependencias, la **auditoría pasa antes de la administración de usuarios** (la administración debe auditarse desde el primer día) y RBAC se implementa en el backend junto con la autenticación, antes de la interfaz.
 

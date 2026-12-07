@@ -1,8 +1,10 @@
 # Arquitectura de autenticación V1
 
-**Estado: diseño, pendiente de aprobación.** Nada de esto está implementado. Decisiones formales en `adr-001-arquitectura-seguridad-v1.md`.
+**Estado: diseño, pendiente de revisión final.** Nada de esto está implementado. Decisiones formales en `adr-001-arquitectura-seguridad-v1.md`.
 
-Convenciones: **H** hecho verificado (código o documentación oficial, con fuente y fecha de consulta 2026-12-07) · **I** inferencia · **R** recomendación · **NV** no verificado (debe confirmarse en el *spike* de la fase 1).
+**Alcance académico** (`README.md`): Auth0 Free con OIDC y patrón BFF (§4), sesiones en memoria (§4, §6), cuentas dadas de alta por script con (`issuer`, `subject`) (`propuesta-modelo-v0.4.md`). MFA y passkeys obligatorias (§3.1), invitaciones, recuperación administrativa avanzada (§8) y la comparativa de §3.2 se conservan como análisis y **mejoras futuras**.
+
+Convenciones: **H** hecho verificado (código o documentación oficial, con fuente y fecha de consulta 2026-12-07) · **I** inferencia · **R** recomendación · **NV** no verificado (debe confirmarse en el *spike* de selección para producción o, si afecta a la demostración, en la fase 1).
 
 ## 1. Principios
 
@@ -19,15 +21,15 @@ Convenciones: **H** hecho verificado (código o documentación oficial, con fuen
 | | `Technician` | `UserAccount` |
 |---|---|---|
 | Propósito | Responsable asignable a incidentes | Acceso a la aplicación |
-| Alta | Un `admin` lo registra (API actual) | Invitación de un `admin` |
-| Baja | `active: false` (conserva asignaciones) | `status: disabled` (efecto inmediato en el acceso) |
-| Datos | nombre, especialidad, email de contacto | sujeto del IdP, rol, estado, email de inicio de sesión |
+| Alta | Un `admin` lo registra (API actual) | Script de cuentas (alcance académico); invitación como mejora futura |
+| Baja | `active: false` (conserva asignaciones) | `active: false` (efecto inmediato en el acceso) |
+| Datos | nombre, especialidad, email de contacto | `issuer` y `subject` del IdP, nombre visible, rol, activa (sin email ni contraseña) |
 | Existe sin la otra | Sí (técnico externo sin acceso) | Sí (gestor que no atiende incidentes) |
 
 Vínculo **opcional** 0..1 ↔ 0..1: `(:UserAccount)-[:REPRESENTS]->(:Technician)` (propuesta v0.4, `propuesta-modelo-v0.4.md`). Usos futuros: «mis incidentes asignados», preseleccionar al técnico. Reglas:
 
 - Desactivar la cuenta **no** desactiva al técnico, ni al revés.
-- El email del técnico y el email de la cuenta pueden ser distintos; **no** se vinculan automáticamente por coincidir el email (evita vínculos indebidos). Lo hace un `admin`.
+- **No** se vinculan automáticamente (p. ej. por coincidir nombre o email): lo hace explícitamente el script de cuentas (reglas completas en `propuesta-modelo-v0.4.md`, §4).
 - No se modifica el modelo v0.3 en esta fase.
 
 ## 3. Comparativa de proveedores
@@ -61,7 +63,9 @@ Valoración (I/R):
 
 **Recomendación provisional (R, decisión D-1, pendiente):** **Auth0 Free para el piloto**, integrado **solo mediante OIDC estándar** desde el backend (patrón BFF, §4), **condicionado** a demostrar en un *spike* que se puede exigir passkey a las cuentas `admin` sin que una alternativa menos segura dé acceso administrativo (§3.1). Si no es posible: evaluar **Auth0 Essentials** (Pro MFA: exigir un factor fuerte a los administradores) o **Supabase Pro** (OAuth 2.1 Server + TOTP obligatorio para administradores) antes de elegir. La selección definitiva queda pendiente de ese *spike* real y aislado. Salida prevista en cualquier caso: Keycloak autoalojado u otro IdP OIDC, cambiando configuración y migrando cuentas.
 
-*Spike* de selección (antes de la fase 1; **no realizado**, y en este trabajo no se han creado cuentas, registrado usuarios ni generado credenciales): un tenant/proyecto de prueba aislado y desechable, usuarios ficticios, sin datos ni credenciales de producción. Debe comprobar:
+**Decisión para el alcance académico (D-1, confirmada):** **Auth0 Free** como proveedor de la demostración, vía OIDC estándar desde el backend. No se exige MFA ni passkeys, así que la condición anterior y el *spike* de selección pasan a ser **evaluación para producción**. No se afirma que Free incluya Pro MFA. La fase 1 sí comprueba con un tenant de desarrollo el flujo OIDC completo (punto 2 de la lista siguiente).
+
+*Spike* de selección para producción (**no realizado**; y en este trabajo no se han creado cuentas, registrado usuarios ni generado credenciales): un tenant/proyecto de prueba aislado y desechable, usuarios ficticios, sin datos ni credenciales de producción. Debe comprobar:
 
 1. La política de passkeys para administradores de §3.1 (incluida la vía de recuperación y el registro de una passkey nueva tras entrar con contraseña).
 2. El flujo BFF completo con `openid-client` (descubrimiento, PKCE, ID token, cierre de sesión).
@@ -145,14 +149,15 @@ sequenceDiagram
 | **Inicio de sesión** | Diagrama anterior. `returnTo` solo admite rutas relativas de la propia aplicación (evita redirección abierta). |
 | **Cierre de sesión** | `POST /auth/logout` (con protección CSRF): borra la sesión del servidor, expira la cookie, responde con la URL de cierre del IdP (`end_session_endpoint`) para cerrar también la sesión SSO. El frontend limpia la caché de TanStack Query. |
 | **Recuperación de contraseña** | En la página del IdP («¿Olvidó su contraseña?»). MapaTI no interviene ni ve contraseñas. |
-| **Invitación** | Un `admin` crea la `UserAccount` en estado `invited` con email y rol. El usuario recibe un enlace (fase 1: email del IdP o enviado manualmente; más adelante, API de gestión del IdP) y se registra o inicia sesión en el IdP. En el primer inicio de sesión, si el IdP marca el email como verificado y coincide con una invitación pendiente, se vincula `(iss, sub)` a esa cuenta y pasa a `active`. Registro abierto en el IdP desactivado cuando el plan lo permita; aunque no lo esté, sin invitación no hay cuenta en MapaTI y el acceso se deniega. |
+| **Alta de cuentas (alcance académico)** | Script de línea de comandos ejecutado por quien opera el servidor: crea la `UserAccount` con `issuer`, `subject` (copiado del panel de Auth0), nombre y rol; cambia rol o `active`; vincula o desvincula un técnico. Sin cuenta habilitada en MapaTI, el *callback* no crea sesión. Registro abierto desactivado en Auth0 si el plan lo permite. |
+| **Invitación (mejora futura)** | Un `admin` crea la `UserAccount` en estado `invited` con email y rol. El usuario recibe un enlace (fase 1: email del IdP o enviado manualmente; más adelante, API de gestión del IdP) y se registra o inicia sesión en el IdP. En el primer inicio de sesión, si el IdP marca el email como verificado y coincide con una invitación pendiente, se vincula `(iss, sub)` a esa cuenta y pasa a `active`. Registro abierto en el IdP desactivado cuando el plan lo permita; aunque no lo esté, sin invitación no hay cuenta en MapaTI y el acceso se deniega. |
 | **Renovación** | La sesión de MapaTI se renueva por actividad (caducidad deslizante). No se guardan refresh tokens del IdP: al alcanzar la caducidad absoluta, nuevo inicio de sesión (si la sesión SSO del IdP sigue viva, es una redirección sin contraseña). |
 | **Expiración** | Inactividad: 30 min. Absoluta: 12 h. (R; ajustables.) |
 | **Revocación** | Borrar la sesión en el servidor la invalida en la petición siguiente (la cookie es opaca). |
-| **Desactivación de cuenta** | `UserAccount.status = disabled` + borrado de todas sus sesiones: efecto **inmediato**. En el IdP también se bloquea (cuando el plan lo permita) para impedir nuevos inicios de sesión. |
+| **Desactivación de cuenta** | `UserAccount.active = false` + borrado de todas sus sesiones: efecto **inmediato**. En el IdP también se bloquea (cuando el plan lo permita) para impedir nuevos inicios de sesión. |
 | **Sesiones simultáneas** | Permitidas (varios dispositivos). Índice de sesiones por cuenta para revocarlas todas. Límite opcional (p. ej. 5) eliminando la más antigua. |
-| **Primer administrador** | Script de línea de comandos (`npm run users:bootstrap-admin`), ejecutado por quien opera el servidor: crea la primera invitación `admin` para un email. Se niega si ya existe un `admin` activo. No hay endpoint HTTP para ello. |
-| **Recuperación administrativa** | Mismo script con una opción explícita de recuperación, que exige acceso al servidor y a la configuración: reactiva o crea un `admin`. Deja evento de auditoría y aviso en el registro. Procedimiento documentado (§8). |
+| **Primer administrador** | El mismo script de cuentas crea la primera cuenta `admin` con su (`issuer`, `subject`). No hay endpoint HTTP para ello. |
+| **Recuperación administrativa** | Alcance académico: el script de cuentas reactiva o promueve una cuenta a `admin` (auditado con `actorId = system`). Mejora futura: opción explícita de recuperación que exige acceso al servidor y a la configuración: reactiva o crea un `admin`. Deja evento de auditoría y aviso en el registro. Procedimiento documentado (§8). |
 
 ### Almacén de sesiones y la regla de una sola instancia
 
@@ -161,7 +166,7 @@ sequenceDiagram
   - límite por cuenta (5 sesiones; al superarlo se elimina la más antigua) y límite global (p. ej. 10 000 sesiones; al alcanzarlo se rechazan inicios de sesión nuevos con 503, para que el almacén no crezca sin control);
   - limpieza periódica de sesiones caducadas (temporizador `unref`, cada minuto) además de la comprobación en cada petición;
   - las transacciones de inicio de sesión pendientes (`state`, `nonce`, `code_verifier`) con TTL de 10 min y el mismo límite global.
-- Evolución: almacén persistente si los reinicios frecuentes molestan. Requiere decidir dónde (nodo `Session` en Neo4j vía v0.4, o un almacén externo); no se adopta todavía.
+- No se añade almacenamiento distribuido de sesiones. Evolución (mejora futura): almacén persistente si los reinicios frecuentes molestan. Requiere decidir dónde (nodo `Session` en Neo4j vía v0.4, o un almacén externo); no se adopta todavía.
 - Nunca dos instancias: un almacén en memoria con dos instancias rompería las sesiones, igual que la cola de escritura rompería la serialización (ver `production-readiness-v1.md`).
 
 ## 5. Identidad de la petición (`req.auth`)
@@ -194,6 +199,8 @@ Clientes no navegador (scripts, integraciones): fuera del alcance de V1. Si se n
 - `POST /auth/logout` también lleva la comprobación de origen.
 
 ## 8. Recuperación administrativa (procedimiento)
+
+*Mejora futura.* En el alcance académico basta el script de cuentas (tabla de flujos). Procedimiento de referencia para producción:
 
 1. Quien opera el servidor ejecuta el script de recuperación con la configuración de producción (requiere acceso al servidor y a los secretos: es la frontera de confianza).
 2. El script crea o reactiva una cuenta `admin` para un email indicado, la deja `invited` si no tiene sujeto del IdP, y registra un evento de auditoría `admin.recovery`.

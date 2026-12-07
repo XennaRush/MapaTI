@@ -126,7 +126,7 @@ Implementado en el frontend (`frontend/`):
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 
-**Seguridad:** la API **no tiene autenticación, autorización ni auditoría**: cualquier cliente con acceso de red puede leer y modificar todos los datos. Úsese solo en entornos locales de confianza. El diseño para implementarlas (modelo de amenazas, proveedor de identidad, roles, auditoría y preparación para producción) está en `docs/seguridad/README.md` (Security Architecture V1, pendiente de aprobación).
+**Seguridad:** la API **no tiene autenticación, autorización ni auditoría**: cualquier cliente con acceso de red puede leer y modificar todos los datos. Úsese solo en entornos locales de confianza. El diseño para implementarlas (modelo de amenazas, proveedor de identidad, roles, auditoría y preparación para producción) está en `docs/seguridad/README.md` (Security Architecture V1: diseño cerrado para el alcance académico y pendiente de revisión final; no implementado).
 
 ## Ejecución local
 

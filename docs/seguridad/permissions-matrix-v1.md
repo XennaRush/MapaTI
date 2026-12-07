@@ -63,7 +63,7 @@ Se adoptan los tres roles sugeridos, con dos ajustes justificados. No se añaden
 
 | Rol | Propósito |
 |---|---|
-| `admin` | Administración de cuentas y roles, técnicos (datos personales), auditoría, y todo lo de `operator`. |
+| `admin` | Técnicos (datos personales), eliminación de incidentes, consulta de auditoría, y todo lo de `operator`. La administración de cuentas y roles se hace por script en el alcance académico (interfaz: mejora futura). |
 | `operator` | Ingeniero/operador: mantiene la infraestructura y gestiona incidentes. Sin administración de cuentas, sin escritura de técnicos. |
 | `viewer` | Consulta de infraestructura, grafo, impacto, incidentes y técnicos (sin datos de contacto). |
 
@@ -98,7 +98,7 @@ No se crea un rol «auditor»: la auditoría la consulta `admin`. Si en el futur
 | 28, 30 | `POST /api/technicians`, `PATCH /api/technicians/:id` | `technicians:write` | ✘ | ✘ | ✔ |
 | 31, 32 | `POST /api/technicians/:id/deactivate` · `/reactivate` | `technicians:lifecycle` | ✘ | ✘ | ✔ |
 | 33 | `GET /api/dashboard/summary` | `dashboard:read` | ✔ | ✔ | ✔ |
-| futuro | `/api/admin/users…` | `users:admin` | ✘ | ✘ | ✔ |
+| futuro (fuera del alcance académico) | `/api/admin/users…` | `users:admin` | ✘ | ✘ | ✔ |
 | futuro | `/api/admin/audit…` | `audit:read` | ✘ | ✘ | ✔ |
 | futuro | `GET /api/me` | autenticado | ✔ | ✔ | ✔ |
 
@@ -142,7 +142,9 @@ Requisitos:
 - **Errores**: 401 `{ status: 'error', message: 'Sesión no válida o caducada.' }`; 403 `{ status: 'error', message: 'No tiene permiso para realizar esta operación.' }`. Sin indicar qué permiso falta ni si el recurso existe (el 403 se decide **antes** de leer el recurso, así no revela existencia).
 - **Cuenta desactivada** = 401 aunque el token sea válido (ver `auth-architecture-v1.md`, §6).
 
-## 6. Administración de usuarios (diseño futuro, R)
+## 6. Administración de usuarios (mejora futura, fuera del alcance académico, R)
+
+En el alcance académico, las cuentas se gestionan con un script de línea de comandos (`auth-architecture-v1.md`, flujos), que aplica la misma protección del último administrador. Diseño de referencia para la interfaz y la API:
 
 Endpoints (`users:admin`), todos escrituras por `runWrite` y la cola global, todos auditados:
 

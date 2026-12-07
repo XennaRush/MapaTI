@@ -2,6 +2,8 @@
 
 **Estado: diseño.** Auditoría del código en `develop` `522db56` (2026-12-07). Marco: STRIDE aplicado a escenarios concretos de MapaTI.
 
+Alcance académico (`README.md`): la implementación cubrirá autenticación, roles, autorización, sesiones y auditoría (mitigaciones de C-1…C-4 y C-6). Las mitigaciones propias de producción de este documento (MFA o passkeys obligatorias, limitación de frecuencia, endurecimiento de registros y proxy, copias, alertas) se conservan como **mejoras futuras**.
+
 Convenciones: **H** = hecho verificado en el código o en la configuración del repositorio · **I** = inferencia · **R** = recomendación. No se declara ninguna vulnerabilidad sin evidencia.
 
 ## 1. Sistema auditado
@@ -110,7 +112,7 @@ Escala: Probabilidad (B/M/A) e Impacto (B/M/A/C) → Severidad. Prioridad: **P0*
 | T-5 | Eliminación indebida de incidentes | Registro de incidentes | `DELETE /api/incidents/:id` (físico) | M | M | **Media-alta** | `incidents:delete` **solo `admin`** (D-7); evento de auditoría con copia de campos no sensibles; solo `open` (regla actual). | P1 |
 | T-6 | Asignación a técnicos no autorizados | Asignaciones | `PUT …/technician` con un UUID cualquiera | M | B | Media | Regla actual: solo técnicos activos (409). Permiso `incidents:assign`; auditoría de reasignaciones. | P1 |
 | T-7 | Acceso a información personal | Emails y nombres de técnicos | `GET /api/technicians` (C-3) | A | A (si expuesta) | **Alta** | Autenticación; `email` solo con `technicians:read-contact`; minimización en registros y auditoría (§3, campos de `Technician`). | P0/P1 |
-| T-8 | Suplantación de usuarios | Identidad | Credenciales robadas, phishing | A | M | **Alta** | Proveedor gestionado; autenticación fuerte obligatoria para `admin` (passkey o factor fuerte según el proveedor elegido, `auth-architecture-v1.md` §3.1), bloqueo por intentos, sesiones cortas. | P1 |
+| T-8 | Suplantación de usuarios | Identidad | Credenciales robadas, phishing | A | M | **Alta** | Proveedor gestionado; autenticación fuerte obligatoria para `admin` (mejora futura: passkey o factor fuerte según el proveedor, `auth-architecture-v1.md` §3.1), bloqueo por intentos, sesiones cortas. | P1 |
 | T-9 | Robo o filtración de tokens | Sesión | XSS, almacenamiento persistente del navegador, registros | A | M | **Alta** | Tokens solo en memoria, nunca en `localStorage`; access token corto (≤ 15 min recomendado); rotación de refresh token con detección de reutilización; redacción de `Authorization` en registros; CSP en el frontend. | P1 |
 | T-10 | CSRF | Escrituras | Petición desde otro sitio con credenciales ambientales | A | **B** con Bearer | Baja | Con `Authorization: Bearer` (diseño recomendado) el navegador no envía la credencial automáticamente: CSRF no aplica. Si en el futuro se usan cookies de sesión (BFF): `SameSite=Lax`/`Strict`, comprobación de `Origin` y cabecera personalizada. | P1 (verificar) |
 | T-11 | XSS | Sesión, datos | Texto libre (`description`, `title`, nombres) renderizado | A | B | Media | Hoy React escapa y no hay HTML crudo (H). Añadir CSP estricta en el servidor estático, regla de revisión: prohibido `dangerouslySetInnerHTML`. | P1 |

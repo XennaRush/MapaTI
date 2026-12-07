@@ -1,6 +1,8 @@
 # Arquitectura del registro de auditoría V1
 
-**Estado: diseño, pendiente de aprobación.** No implementado. Requiere el modelo v0.4 (`propuesta-modelo-v0.4.md`) para la opción recomendada.
+**Estado: diseño, pendiente de revisión final.** No implementado. Requiere el modelo v0.4 (`propuesta-modelo-v0.4.md`) para la opción recomendada.
+
+**Alcance académico**: eventos `AuditEvent` en Neo4j en la misma transacción que la escritura (§4), fallo cerrado (§6), evento mínimo (§3) y consulta básica (§7). Quedan como **mejoras futuras**: eventos de sesión persistidos, campos ampliados, exportación externa inmutable (§4.1), SIEM y retención con purga (§8).
 
 Convenciones: **H** hecho verificado · **I** inferencia · **R** recomendación.
 
@@ -12,38 +14,34 @@ Convenciones: **H** hecho verificado · **I** inferencia · **R** recomendación
 
 | Familia | Acciones (`action`) | Origen |
 |---|---|---|
-| Sesión | `auth.login`, `auth.logout`, `auth.session_expired`, `auth.denied` (cuenta inexistente o desactivada) | Backend (callback y logout). Los intentos fallidos de contraseña quedan en el registro del IdP, no en MapaTI. |
-| Cuentas | `user.invited`, `user.activated`, `user.role_changed`, `user.disabled`, `user.reactivated`, `user.sessions_revoked`, `user.technician_linked`, `user.technician_unlinked`, `admin.bootstrap`, `admin.recovery` | Administración de usuarios y scripts |
+| Sesión (mejora futura; en el alcance académico solo en registros del proceso) | `auth.login`, `auth.logout`, `auth.session_expired`, `auth.denied` (cuenta inexistente o desactivada) | Backend (callback y logout). Los intentos fallidos de contraseña quedan en el registro del IdP, no en MapaTI. |
+| Cuentas | Alcance académico (script de cuentas, `actorId = system`): `user.created`, `user.role_changed`, `user.deactivated`, `user.reactivated`, `user.technician_linked`, `user.technician_unlinked`. Mejora futura: `user.invited`, `user.sessions_revoked`, `admin.recovery` | Script de cuentas; interfaz de administración en el futuro |
 | Elementos | `element.created`, `element.updated`, `element.deactivated`, `element.reactivated` | Servicios actuales |
 | Relaciones | `dependency.created`, `dependency.deleted`, `connection.created`, `connection.deleted` | Servicios actuales |
 | Incidentes | `incident.created`, `incident.updated`, `incident.deleted`, `incident.started`, `incident.resolved`, `incident.closed`, `incident.assigned`, `incident.reassigned`, `incident.unassigned` | Servicios actuales |
 | Técnicos | `technician.created`, `technician.updated`, `technician.deactivated`, `technician.reactivated` | Servicios actuales |
-| Autorización | `authz.denied` (403) | Middleware `authorize` |
+| Autorización | `authz.denied` (403 en endpoints de escritura; `outcome: denied`) | Middleware `authorize` |
 
 No se auditan las lecturas en V1 (volumen alto, poco valor) salvo las de administración (`GET /api/admin/audit…` deja `audit.queried`). Ampliable si se exige trazar el acceso a datos personales.
 
 ## 3. Estructura del evento
 
+Alcance académico: las propiedades mínimas de `propuesta-modelo-v0.4.md`, §3.
+
 ```json
 {
   "id": "uuid",
-  "at": "2026-12-07T10:00:00.000Z",
+  "actorId": "uuid de UserAccount (o \"system\" en el script de cuentas)",
   "action": "incident.reassigned",
-  "outcome": "success",
-  "actorAccountId": "uuid",
-  "actorRole": "operator",
   "resourceType": "Incident",
   "resourceId": "uuid",
-  "relatedIds": ["<technicianId anterior>", "<technicianId nuevo>"],
-  "changes": [{ "field": "technician", "before": "uuid", "after": "uuid" }],
-  "requestId": "uuid",
-  "clientIp": "203.0.113.0/24",
-  "userAgentFamily": "Firefox 140",
-  "schemaVersion": 1
+  "occurredAt": "2026-12-07T10:00:00.000Z",
+  "outcome": "success",
+  "requestId": "uuid"
 }
 ```
 
-`outcome`: `success`, `denied`, `failed`. `changes` es una lista de campos cambiados.
+`outcome`: `success` (operación confirmada) o `denied` (escritura rechazada con 403). Campos ampliados de referencia, **mejora futura**: `actorRole`, `relatedIds`, `changes` (campos cambiados, antes/después de los no sensibles), IP truncada, familia del agente de usuario, `schemaVersion`.
 
 ## 4. Persistencia: alternativas
 
@@ -89,7 +87,7 @@ Reglas para no contaminar el modelo:
 - **Emails**: solo en eventos de cuentas donde el email es el propio objeto (invitación); en el resto, ids. En `changes` de técnicos, el email se registra como `"email": "changed"`, sin valores.
 - **Texto libre** (`description` de elementos e incidentes, `title` en eliminaciones): se registra que cambió y su longitud, no el contenido. Motivo: puede contener datos personales o secretos pegados (ver `threat-model-v1.md`, §3).
 - IP completa: se trunca (/24 IPv4, /48 IPv6) en el evento persistente; la completa solo en registros con retención corta (decisión D-9).
-- En `incident.deleted` se guarda una copia de los campos **no sensibles** del incidente (id, gravedad, estado, `reportedAt`, elemento y técnico) para que la eliminación física no borre la evidencia.
+- Mejora futura: en `incident.deleted`, copia de los campos **no sensibles** del incidente (id, gravedad, estado, `reportedAt`, elemento y técnico) en `changes`. En el alcance académico el evento conserva quién, cuándo y el `resourceId` eliminado.
 
 ## 6. Si la auditoría falla durante una operación
 
@@ -98,7 +96,7 @@ Es un compromiso explícito entre **garantía de auditoría** y **disponibilidad
 | Tipo de evento | Política | Consecuencia |
 |---|---|---|
 | Escrituras del dominio y de cuentas (en Neo4j, misma transacción) | **Fallo cerrado**: si el `CREATE` del evento falla, la transacción entera falla y el cliente recibe el error habitual (500 genérico o la ambigüedad ya documentada). | No existe un cambio sin evento. Coste: un fallo de la auditoría impide escribir. Como el evento está en la misma BD y transacción, solo falla si falla la propia escritura del dominio, así que el riesgo añadido de indisponibilidad es pequeño (I). |
-| Eventos sin transacción (`auth.*`, `authz.denied`) | **Fallo abierto con alarma**: la operación continúa y se escribe un registro de error crítico. | Puede faltar un evento de inicio de sesión si falla la escritura; queda el registro del IdP como fuente secundaria. |
+| Eventos sin transacción del dominio (`authz.denied` en Neo4j; `auth.*` en registros) | **Fallo abierto con alarma**: la operación continúa y se escribe un registro de error crítico. | Puede faltar un evento de inicio de sesión si falla la escritura; queda el registro del IdP como fuente secundaria. |
 | Copia en registros estructurados | Mejor esfuerzo | No bloquea nada. |
 
 Esta asimetría se acepta porque bloquear el inicio de sesión por un fallo del registro dejaría el sistema sin acceso, mientras que los cambios del grafo son los que deben tener responsable.
@@ -108,8 +106,8 @@ Esta asimetría se acepta porque bloquear el inicio de sesión por un fallo del 
 - `runWrite(work, { audit })`: el servicio pasa al ayudante común la descripción del evento; `runWrite` añade el `CREATE (:AuditEvent …)` dentro de la misma función de transacción, después de la escritura del dominio y **solo si** esta produjo cambios (p. ej. una desasignación de un incidente sin técnico, que hoy es idempotente, no genera evento o genera `outcome: noop`; decisión de implementación).
 - El actor llega desde `req.auth` hasta el servicio como parámetro explícito (`actor`), no como variable global: los servicios siguen siendo funciones probables con dependencias inyectadas.
 - `requestId`: middleware que genera un UUID por petición (o acepta uno válido del proxy) y lo devuelve en `X-Request-Id`; también aparece en los registros de error.
-- Consulta: `GET /api/admin/audit?resourceType&resourceId&actorAccountId&from&to&page&limit` (`audit:read`), orden por `at` desc, `id`.
+- Consulta básica: `GET /api/admin/audit?resourceType&resourceId&actorId&from&to&page&limit` (`audit:read`, solo `admin`), orden por `occurredAt` desc, `id`. Índices en `propuesta-modelo-v0.4.md`, §5.
 
 ## 8. Retención
 
-R (decisión D-9): eventos persistentes 1 año en el piloto; registros estructurados 30 días. Purga mediante un script de mantenimiento que pasa por la cola global (es una escritura), ejecutado manualmente o programado, y que deja a su vez un evento `audit.purged`.
+Alcance académico: **sin purga**; los eventos se conservan durante la demostración. Mejora futura (D-9, valores provisionales sujetos a política organizacional): eventos persistentes 1 año; registros estructurados 30 días. Purga mediante un script de mantenimiento que pasa por la cola global (es una escritura), ejecutado manualmente o programado, y que deja a su vez un evento `audit.purged`.
