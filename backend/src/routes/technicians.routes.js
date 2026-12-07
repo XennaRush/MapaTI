@@ -6,10 +6,10 @@ import { rejectNonJsonBody } from '../middleware/empty-body.js';
  * Rutas HTTP de Technician (/api/technicians). Solo traducen HTTP <-> servicio.
  *
  * - Registro: 201 { status: 'ok', data } con cabecera Location.
- * - Consulta, desactivación y reactivación: 200 { status: 'ok', data }.
+ * - Consulta, edición (PATCH), desactivación y reactivación: 200 { status: 'ok', data }.
  * - Listado: 200 { status: 'ok', data: [...], pagination }.
  * - Desactivar y reactivar no admiten datos (rejectNonJsonBody + validateEmptyBody).
- * No hay PATCH ni DELETE en esta entrega.
+ * PATCH edita name, specialty y email (6.12). No hay DELETE (6.14: solo baja lógica).
  */
 export function createTechniciansRouter(technicianService) {
   const router = Router();
@@ -26,6 +26,11 @@ export function createTechniciansRouter(technicianService) {
 
   router.get('/:id', async (req, res) => {
     const technician = await technicianService.getTechnicianById(req.params.id);
+    res.json({ status: 'ok', data: technician });
+  });
+
+  router.patch('/:id', async (req, res) => {
+    const technician = await technicianService.updateTechnician(req.params.id, req.body);
     res.json({ status: 'ok', data: technician });
   });
 

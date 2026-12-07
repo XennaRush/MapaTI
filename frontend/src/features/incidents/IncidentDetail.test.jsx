@@ -445,9 +445,29 @@ describe('Asignación de técnico', () => {
     await heading();
     const dialog = await openPicker(user, 'Asignar técnico');
     expect(await within(dialog).findByText('No hay técnicos activos disponibles.')).toBeInTheDocument();
-    expect(dialog).toHaveTextContent('todavía no tiene interfaz para administrar técnicos');
+    expect(within(dialog).getByRole('link', { name: 'Ir a la administración de técnicos' })).toHaveAttribute('href', '/technicians');
     expect(within(dialog).getByRole('button', { name: 'Asignar' })).toBeDisabled();
     expect(requests('POST', '/api/technicians')).toHaveLength(0);
+  });
+
+  it('sin técnicos activos: tras reactivar uno, «Volver a consultar» lo ofrece (solo activos)', async () => {
+    const { user, backend } = setup({ technicians: [CARLA] });
+    await heading();
+    const dialog = await openPicker(user, 'Asignar técnico');
+    await within(dialog).findByText('No hay técnicos activos disponibles.');
+    backend.techs.find((t) => t.id === CARLA.id).active = true; // reactivado en otra pestaña
+    await user.click(within(dialog).getByRole('button', { name: 'Volver a consultar' }));
+    expect(await within(dialog).findByRole('button', { name: /Elegir a «Carla Díaz»/ })).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('@');
+  });
+
+  it('el técnico asignado enlaza con su ficha en la administración de técnicos', async () => {
+    const { user } = setup({ incident: { technicianId: ANA.id } });
+    await heading();
+    const region = screen.getByRole('region', { name: 'Técnico asignado' });
+    await user.click(within(region).getByRole('link', { name: 'Ver la ficha del técnico «Ana Pérez»' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /Ana Pérez/ })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/technicians/${ANA.id}`);
   });
 
   it('asignación sin respuesta: no confirmada, sin reintento automático', async () => {

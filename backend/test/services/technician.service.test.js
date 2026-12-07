@@ -181,3 +181,134 @@ describe('desactivar y reactivar (6.13)', () => {
     assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
   });
 });
+
+describe('updateTechnician (PATCH, 6.12)', () => {
+  const CONSTRAINT = () => Object.assign(new Error('Node(1) already exists with label `Technician` and property `email` = [secret]'),
+    { code: 'Neo.ClientError.Schema.ConstraintValidationFailed' });
+
+  it('cada campo por separado; los omitidos se conservan; active no cambia', async () => {
+    const { service, store } = setup();
+    assert.deepEqual(await service.updateTechnician(ANA, { name: ' Ana Pérez ' }),
+      { id: ANA, name: 'Ana Pérez', specialty: 'Redes', email: 'ana@example.com', active: true });
+    assert.deepEqual(await service.updateTechnician(ANA, { specialty: 'Bases de datos' }),
+      { id: ANA, name: 'Ana Pérez', specialty: 'Bases de datos', email: 'ana@example.com', active: true });
+    assert.deepEqual(await service.updateTechnician(ANA, { email: ' Ana.P@Example.com ' }),
+      { id: ANA, name: 'Ana Pérez', specialty: 'Bases de datos', email: 'ana.p@example.com', active: true });
+    assert.equal(store.technicians.get(ANA).active, true);
+  });
+
+  it('actualización combinada y eliminación de specialty y email (null o en blanco)', async () => {
+    const { service, store } = setup();
+    const t = await service.updateTechnician(ANA, { name: 'A', specialty: null, email: '  ' });
+    assert.deepEqual(t, { id: ANA, name: 'A', active: true });
+    assert.ok(!('specialty' in store.technicians.get(ANA)) && !('email' in store.technicians.get(ANA)));
+  });
+
+  it('técnico inactivo: se edita y sigue inactivo (no se reactiva)', async () => {
+    const { service } = setup();
+    assert.deepEqual(await service.updateTechnician(BETO, { specialty: 'Redes' }),
+      { id: BETO, name: 'beto', specialty: 'Redes', active: false });
+  });
+
+  it('por la cola, en una transacción con timeout y cerrando la sesión', async () => {
+    const { service, db, queue } = setup();
+    await service.updateTechnician(ANA, { email: 'nuevo@example.com' });
+    assert.equal(queue.enqueueCalls, 1);
+    assert.equal(db.calls.executeWrite.length, 1);
+    assert.equal(db.calls.executeWrite[0].config.timeout, NEO4J_WRITE_TRANSACTION_TIMEOUT_MS);
+    assert.equal(db.calls.sessionsClosed, 1);
+    assert.deepEqual(queriesRun(db), ['GET_TECHNICIAN_ACTIVE', 'EMAIL_IN_USE', 'UPDATE_TECHNICIAN']);
+    assert.deepEqual(db.calls.runs.at(-1).params, { id: ANA, changes: { email: 'nuevo@example.com' } });
+  });
+
+  it('email de otro técnico (tras normalizar): 409 sin escribir', async () => {
+    const { service, db, store } = setup();
+    await assert.rejects(service.updateTechnician(BETO, { name: 'Beto', email: ' ANA@Example.com ' }),
+      httpError(ConflictError, M.EMAIL_IN_USE));
+    assert.ok(!queriesRun(db).includes('UPDATE_TECHNICIAN'));
+    assert.equal(store.technicians.get(BETO).name, 'beto');
+  });
+
+  it('su propio email (sin cambios) es válido; eliminarlo no comprueba unicidad', async () => {
+    const { service, db } = setup();
+    assert.equal((await service.updateTechnician(ANA, { email: 'ANA@example.com' })).email, 'ana@example.com');
+    const before = db.calls.runs.length;
+    await service.updateTechnician(ANA, { email: null });
+    assert.deepEqual(db.calls.runs.slice(before).map((r) => Object.keys(Q).find((k) => Q[k] === r.query)),
+      ['GET_TECHNICIAN_ACTIVE', 'UPDATE_TECHNICIAN']);
+  });
+
+  it('sin cambios efectivos: se acepta (como Element) y devuelve el técnico', async () => {
+    const { service } = setup();
+    assert.deepEqual(await service.updateTechnician(ANA, { name: 'Ana', specialty: 'Redes' }),
+      { id: ANA, name: 'Ana', specialty: 'Redes', email: 'ana@example.com', active: true });
+  });
+
+  it('la restricción technician_email_unique de Neo4j se traduce a 409 sin detalles internos (solo si se envía email)', async () => {
+    const constraint = CONSTRAINT();
+    const withEmail = setup({ dbOptions: { failWith: constraint } });
+    await assert.rejects(withEmail.service.updateTechnician(ANA, { email: 'x@y.co' }), (e) => {
+      assert.ok(e instanceof ConflictError);
+      assert.equal(e.message, M.EMAIL_IN_USE);
+      assert.doesNotMatch(e.message, /secret|Node\(/);
+      return true;
+    });
+    const withoutEmail = setup({ dbOptions: { failWith: CONSTRAINT() } });
+    await assert.rejects(withoutEmail.service.updateTechnician(ANA, { name: 'X' }), (e) => e.code === constraint.code);
+    const removing = setup({ dbOptions: { failWith: CONSTRAINT() } });
+    await assert.rejects(removing.service.updateTechnician(ANA, { email: null }), (e) => !(e instanceof ConflictError));
+  });
+
+  it('restricción de unicidad en la propia escritura (carrera entre comprobación y escritura): 409', async () => {
+    const { service } = setup({
+      onRun: scriptedQueries({
+        [Q.GET_TECHNICIAN_ACTIVE]: () => [{ active: true }],
+        [Q.EMAIL_IN_USE]: () => [{ inUse: false }],
+        [Q.UPDATE_TECHNICIAN]: () => { throw CONSTRAINT(); },
+      }),
+    });
+    await assert.rejects(service.updateTechnician(ANA, { email: 'carrera@example.com' }), httpError(ConflictError, M.EMAIL_IN_USE));
+  });
+
+  it('técnico inexistente: 404 sin escribir ni comprobar email; borrado entre lectura y escritura: 404', async () => {
+    const { service, db } = setup();
+    await assert.rejects(service.updateTechnician(MISSING, { email: 'ana@example.com' }), httpError(NotFoundError, M.NOT_FOUND));
+    assert.deepEqual(queriesRun(db), ['GET_TECHNICIAN_ACTIVE']);
+    const vanished = setup({
+      onRun: scriptedQueries({ [Q.GET_TECHNICIAN_ACTIVE]: () => [{ active: true }], [Q.UPDATE_TECHNICIAN]: () => [] }),
+    });
+    await assert.rejects(vanished.service.updateTechnician(ANA, { name: 'X' }), httpError(NotFoundError, M.NOT_FOUND));
+  });
+
+  it('validación antes de la cola: sin sesión ni turno', async () => {
+    const { service, db, queue } = setup();
+    for (const body of [{}, { active: false }, { name: '' }, { email: 'no' }, { id: ANA }, { updatedAt: 'x' }, null]) {
+      await assert.rejects(service.updateTechnician(ANA, body), ValidationError);
+    }
+    await assert.rejects(service.updateTechnician('x', { name: 'A' }), ValidationError);
+    assert.equal(queue.enqueueCalls, 0);
+    assert.equal(db.calls.sessionsOpened, 0);
+  });
+
+  it('error inesperado: se propaga, la sesión se cierra y la cola queda libre', async () => {
+    const boom = new Error('fallo de Neo4j');
+    const { service, db, queue } = setup({ dbOptions: { failWith: boom } });
+    await assert.rejects(service.updateTechnician(ANA, { name: 'X' }), (e) => e === boom);
+    assert.equal(db.calls.sessionsClosed, 1);
+    assert.equal(queue.enqueueCalls, 1);
+  });
+
+  it('reintento del driver (executeWrite repetida): idempotente, mismo resultado', async () => {
+    const { service, db, store } = setup({ dbOptions: { replayWrite: true } });
+    const t = await service.updateTechnician(ANA, { name: 'Ana P.', email: 'ana.p@example.com' });
+    assert.deepEqual(t, { id: ANA, name: 'Ana P.', specialty: 'Redes', email: 'ana.p@example.com', active: true });
+    assert.equal(db.calls.runs.filter((r) => r.query === Q.UPDATE_TECHNICIAN).length, 2);
+    assert.equal(store.technicians.size, 3);
+  });
+
+  it('ediciones concurrentes: serializadas por la cola; gana la última', async () => {
+    const { service, store } = setup();
+    await Promise.all([service.updateTechnician(ANA, { name: 'Uno' }), service.updateTechnician(ANA, { name: 'Dos' })]);
+    assert.equal(store.technicians.get(ANA).name, 'Dos');
+  });
+});

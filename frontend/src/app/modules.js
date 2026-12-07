@@ -44,7 +44,7 @@ export const MODULES = Object.freeze([
     label: 'Incidentes',
     icon: 'incidents',
     available: true,
-    summary: 'Registro de incidentes sobre elementos, ciclo de vida (abierto, en curso, resuelto, cerrado) y asignación de técnicos existentes.',
+    summary: 'Registro de incidentes sobre elementos, ciclo de vida (abierto, en curso, resuelto, cerrado) y asignación de técnicos activos.',
     apiDoc: 'docs/arquitectura/api-incidentes.md',
   },
   {
@@ -52,8 +52,8 @@ export const MODULES = Object.freeze([
     path: '/technicians',
     label: 'Técnicos',
     icon: 'technicians',
-    available: false,
-    summary: 'Registro, consulta, desactivación y reactivación de técnicos. Los técnicos existentes ya se pueden asignar desde el detalle de cada incidente.',
+    available: true,
+    summary: 'Administración de técnicos: registro, consulta, edición, desactivación y reactivación. Un técnico inactivo conserva sus asignaciones.',
     apiDoc: 'docs/arquitectura/api-tecnicos.md',
   },
 ]);

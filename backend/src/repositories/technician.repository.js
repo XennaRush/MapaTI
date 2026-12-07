@@ -75,6 +75,20 @@ const LIST_TECHNICIANS = Object.freeze(Object.fromEntries(
     Object.keys(SORT_DIRECTIONS).map((sortOrder) => [`${sortBy}:${sortOrder}`, buildListQuery(sortBy, sortOrder)])),
 ));
 
+/**
+ * Edición de name, specialty y email (6.12). $changes solo contiene campos
+ * editables (la validación lo garantiza). En `SET t += $changes`, una clave con
+ * valor null ELIMINA la propiedad (specialty o email), sin almacenar null; las
+ * claves omitidas no se tocan. No toca active ni relaciones (sus ASSIGNED_TO
+ * se conservan). Technician no tiene fechas en el modelo v0.3: no hay
+ * updatedAt que actualizar. Sin filas: no existe (MATCH, nunca crea nodos).
+ */
+const UPDATE_TECHNICIAN = `
+MATCH (t:Technician {id: $id})
+SET t += $changes
+RETURN t
+`;
+
 /** Valor de `active` leído dentro de la transacción. Sin filas: no existe. */
 const GET_TECHNICIAN_ACTIVE = `
 MATCH (t:Technician {id: $id})
@@ -106,6 +120,7 @@ export const TECHNICIAN_QUERIES = Object.freeze({
   FIND_TECHNICIAN_BY_ID,
   COUNT_TECHNICIANS,
   LIST_TECHNICIANS,
+  UPDATE_TECHNICIAN,
   GET_TECHNICIAN_ACTIVE,
   DEACTIVATE_TECHNICIAN,
   REACTIVATE_TECHNICIAN,
@@ -167,6 +182,15 @@ export async function listTechnicians(tx, { sortBy, sortOrder, skip, limit, ...f
     limit: neo4j.int(limit),
   });
   return result.records.map((record) => toTechnician(record.get('t')));
+}
+
+/**
+ * @param {{ name?: string, specialty?: string|null, email?: string|null }} changes
+ *   null en specialty o email significa eliminar la propiedad.
+ * @returns {Promise<object|null>} el técnico actualizado, o null si no existe.
+ */
+export async function updateTechnician(tx, id, changes) {
+  return firstOrNull(await tx.run(UPDATE_TECHNICIAN, { id, changes }));
 }
 
 /** @returns {Promise<{ active: unknown }|null>} null si no existe. */

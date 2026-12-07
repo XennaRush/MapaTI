@@ -5,6 +5,7 @@ import {
   validateCreateTechnicianInput,
   validateListTechniciansQuery,
   validateTechnicianId,
+  validateUpdateTechnicianInput,
 } from '../../src/validation/technician.validation.js';
 
 function rejects(fn, ...fragments) {
@@ -100,5 +101,68 @@ describe('validateTechnicianId', () => {
   it('normaliza y rechaza', () => {
     assert.equal(validateTechnicianId('AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'), 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
     assert.throws(() => validateTechnicianId('x'), { message: 'El identificador del técnico no es un UUID válido.' });
+  });
+});
+
+describe('validateUpdateTechnicianInput (PATCH, 6.12)', () => {
+  it('name válido: recortado; campos omitidos no aparecen (conservan su valor)', () => {
+    assert.deepEqual(validateUpdateTechnicianInput({ name: '  Ana Pérez ' }), { name: 'Ana Pérez' });
+  });
+
+  it('name vacío, null o no texto: 400', () => {
+    rejects(() => validateUpdateTechnicianInput({ name: '   ' }), 'name no puede estar vacío');
+    rejects(() => validateUpdateTechnicianInput({ name: null }), 'name no puede ser null');
+    rejects(() => validateUpdateTechnicianInput({ name: 7 }), 'name debe ser texto');
+  });
+
+  it('specialty válida (recortada); null o en blanco => null (eliminar)', () => {
+    assert.deepEqual(validateUpdateTechnicianInput({ specialty: ' Redes ' }), { specialty: 'Redes' });
+    for (const value of [null, '', '   ']) {
+      assert.deepEqual(validateUpdateTechnicianInput({ specialty: value }), { specialty: null });
+    }
+    rejects(() => validateUpdateTechnicianInput({ specialty: 3 }), 'specialty debe ser texto');
+  });
+
+  it('email válido, normalizado (recorte y minúsculas); null o en blanco => null (eliminar)', () => {
+    assert.deepEqual(validateUpdateTechnicianInput({ email: '  Ana.Perez@Example.COM ' }), { email: 'ana.perez@example.com' });
+    for (const value of [null, '', '  ']) {
+      assert.deepEqual(validateUpdateTechnicianInput({ email: value }), { email: null });
+    }
+  });
+
+  it('email inválido: mismas reglas que el registro', () => {
+    for (const value of ['no', 'a@b', 'a b@c.co', 'a@@b.co', 3]) {
+      assert.throws(() => validateUpdateTechnicianInput({ email: value }), { name: 'ValidationError' });
+    }
+    rejects(() => validateUpdateTechnicianInput({ email: `${'a'.repeat(250)}@b.co` }), 'no puede superar 254');
+  });
+
+  it('actualización combinada', () => {
+    assert.deepEqual(validateUpdateTechnicianInput({ name: 'B', specialty: null, email: 'B@X.CO' }),
+      { name: 'B', specialty: null, email: 'b@x.co' });
+  });
+
+  it('id, active y fechas: no se permite modificarlos', () => {
+    rejects(() => validateUpdateTechnicianInput({ name: 'A', active: false }), 'no se permite modificar active');
+    rejects(() => validateUpdateTechnicianInput({ name: 'A', id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), 'no se permite modificar id');
+    rejects(() => validateUpdateTechnicianInput({ name: 'A', createdAt: 'x', updatedAt: 'y' }), 'no se permite modificar createdAt, updatedAt');
+    rejects(() => validateUpdateTechnicianInput({ active: true }), 'no se permite modificar active', 'debe incluir al menos uno de');
+  });
+
+  it('propiedades desconocidas: 400', () => {
+    rejects(() => validateUpdateTechnicianInput({ name: 'A', phone: '1', role: 'x' }), 'campos no reconocidos: phone, role');
+  });
+
+  it('sin campos editables ({}) o cuerpo que no es objeto: 400', () => {
+    rejects(() => validateUpdateTechnicianInput({}), 'debe incluir al menos uno de: name, specialty, email');
+    rejects(() => validateUpdateTechnicianInput({ name: undefined }), 'debe incluir al menos uno de');
+    for (const body of [null, [], 'x', 3]) {
+      rejects(() => validateUpdateTechnicianInput(body), 'debe ser un objeto JSON');
+    }
+  });
+
+  it('acumula todos los problemas en un mensaje', () => {
+    rejects(() => validateUpdateTechnicianInput({ name: '', email: 'no', active: true }),
+      'no se permite modificar active', 'name no puede estar vacío', 'email no tiene un formato válido');
   });
 });

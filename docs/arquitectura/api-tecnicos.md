@@ -2,14 +2,16 @@
 
 ## Objetivo y alcance
 
-Administración **mínima** de `Technician`, necesaria para que la asignación de incidentes (`ASSIGNED_TO`, ver `api-incidentes.md`) pueda usarse solo con la API: registrar, consultar, listar, desactivar y reactivar. Modelo de referencia: `docs/modelo-datos/modelo-grafo-v0.3.md` (3, 3.3, 6.1, 6.8, 6.11, 6.12, 6.13, 6.14 y 9.3 A10/A12).
+Administración de `Technician`: registrar, consultar, listar, **editar**, desactivar y reactivar. La usan la asignación de incidentes (`ASSIGNED_TO`, ver `api-incidentes.md`) y la interfaz de administración de técnicos (`technicians-ui.md`). Modelo de referencia: `docs/modelo-datos/modelo-grafo-v0.3.md` (3, 3.3, 6.1, 6.8, 6.11, 6.12, 6.13, 6.14 y 9.3 A10/A12).
 
-Fuera de alcance en esta entrega:
+Fuera de alcance:
 
-- **Edición** (`name`, `specialty`, `email`): el modelo la permite (6.12), pero no es necesaria para asignar. No hay `PATCH`.
 - **Eliminación física**: el modelo la prohíbe (6.14). No hay `DELETE`.
 
-**Estado de verificación:** probado con dobles de Neo4j y **validado contra AuraDB** (`MapaTI-Development`, Neo4j 5.27-aura) el 2026-12-06, mediante la API real con datos temporales eliminados al terminar (ver «Validación en AuraDB»).
+**Estado de verificación:**
+
+- Registro, consulta, listado, desactivar y reactivar: probados con dobles de Neo4j y **validados contra AuraDB** (`MapaTI-Development`, Neo4j 5.27-aura) el 2026-12-06, mediante la API real con datos temporales eliminados al terminar (ver «Validación en AuraDB»).
+- **`PATCH` (edición):** probado con dobles de Neo4j y **validado contra AuraDB** el 2026-12-07 (84 comprobaciones, ver «Validación de `PATCH` en AuraDB»).
 
 **Requisito operativo:** el backend se ejecuta como **una sola instancia** (ver `README.md` de esta carpeta, «Arquitectura operativa»). Las transiciones de `active` dependen de esa serialización; la unicidad de `email` se mantiene además con la restricción `technician_email_unique`.
 
@@ -34,6 +36,8 @@ El servicio usa `runWrite` con la **misma** cola global y el driver compartido q
 | `email` | no | usuario | recortado y en **minúsculas**; formato válido; **único** (6.1) |
 | `active` | sí | servidor | Boolean. Solo cambia con desactivar/reactivar (6.13) |
 
+**Sin fechas.** El modelo v0.3 no define `createdAt` ni `updatedAt` para `Technician` (a diferencia de `Element` e `Incident`). No se añaden: `PATCH` no genera `updatedAt` y rechaza esas propiedades en el cuerpo.
+
 **`active` al registrar = `true`.** El modelo no lo enuncia literalmente; se deduce de que `active` es obligatorio, el cliente no puede enviarlo (solo cambia mediante operaciones específicas, 6.12, 6.13) y la desactivación parte de `true` (`true → false`, 6.13).
 
 **Formato de `email`** (el modelo exige «formato válido» sin fijar un estándar): una parte local y un dominio con al menos un punto, sin espacios ni más de una `@`, máximo 254 caracteres. Comprobación deliberadamente sencilla; no verifica que el buzón exista.
@@ -53,10 +57,11 @@ Representación en la API (opcionales ausentes omitidos):
 | `POST /api/technicians` | `{ name, specialty?, email? }` | **201** `{ status, data }` + `Location` |
 | `GET /api/technicians` | — (parámetros de consulta) | **200** `{ status, data: [...], pagination }` |
 | `GET /api/technicians/:id` | — | **200** `{ status, data }` |
+| `PATCH /api/technicians/:id` | `{ name?, specialty?, email? }` (al menos uno) | **200** `{ status, data }` |
 | `POST /api/technicians/:id/deactivate` | ninguno | **200** `{ status, data }` (`active: true → false`) |
 | `POST /api/technicians/:id/reactivate` | ninguno | **200** `{ status, data }` (`active: false → true`) |
 
-`PATCH` y `DELETE` no existen: responden **404** `Recurso no encontrado.`
+`DELETE` no existe: responde **404** `Recurso no encontrado.`
 
 ### Registrar
 
@@ -76,6 +81,39 @@ Location: /api/technicians/<uuid>
 
 - `id` y `active` en el cuerpo → 400 (los asigna el servidor). Campos no reconocidos → 400. Todos los problemas se informan juntos.
 - Unicidad de `email`, dentro de la transacción de escritura: si otro técnico usa el mismo email normalizado → **409** `El email ya está en uso por otro técnico.` Si aun así la restricción `technician_email_unique` de Neo4j rechaza la escritura (`Neo.ClientError.Schema.ConstraintValidationFailed`), también se responde 409 con el mismo mensaje (6.1).
+
+### Editar (6.12)
+
+```http
+PATCH /api/technicians/<uuid>
+Content-Type: application/json
+
+{ "name": "Ana P. Ruiz", "specialty": null, "email": " Ana.Ruiz@Example.com " }
+```
+
+```json
+HTTP/1.1 200 OK
+
+{ "status": "ok", "data": { "id": "<uuid>", "name": "Ana P. Ruiz", "email": "ana.ruiz@example.com", "active": true } }
+```
+
+Misma semántica que `PATCH /api/elements/:id`:
+
+- **Campos editables:** `name`, `specialty`, `email`. Se aplican solo los enviados; un campo **omitido conserva** su valor.
+- **`name`:** texto no vacío, recortado. `null` o en blanco → 400.
+- **`specialty` y `email`:** `null`, `""` o en blanco **eliminan** la propiedad (`SET t += $changes` con valor `null`). `email` se recorta, se pasa a minúsculas y se valida con el mismo formato que el registro.
+- **No editables → 400**, con todos los problemas juntos:
+  - `id` y `active` (`no se permite modificar …`); `active` solo cambia con desactivar/reactivar;
+  - `createdAt` y `updatedAt` (no existen en el modelo);
+  - campos no reconocidos (`campos no reconocidos: …`).
+- **`{}` → 400** (`debe incluir al menos uno de: name, specialty, email`).
+- **Valores iguales a los guardados:** se aceptan (200) y no cambian nada. No hay fechas que regenerar.
+- Un técnico **inactivo** se puede editar; `active` no cambia.
+- **Unicidad de `email`** (solo si se envía un email no vacío): en la misma transacción se comprueba que ningún **otro** técnico lo use (el propio sí, por ejemplo para cambiar solo mayúsculas) → **409** `El email ya está en uso por otro técnico.` Si la restricción `technician_email_unique` rechaza la escritura (`Neo.ClientError.Schema.ConstraintValidationFailed`), también 409, sin detalles internos.
+- Técnico inexistente → 404 (también si desaparece entre la lectura y la escritura).
+- Escribe con `runWrite`: misma cola global, sesión de escritura y tiempo máximo que el resto de escrituras. La validación ocurre antes de entrar en la cola.
+- **Última escritura gana**, sin control optimista de concurrencia, como en `Element`. El reintento automático de `executeWrite` repite la misma asignación de valores: es idempotente.
+- Las `ASSIGNED_TO` no cambian. Los incidentes muestran el nombre nuevo en su resumen `technician`, que nunca incluye el email.
 
 ### Listar
 
@@ -105,9 +143,10 @@ Mismas reglas comunes que `GET /api/elements` y `GET /api/incidents` (`validatio
 | Código | Cuándo |
 |---|---|
 | 200 / 201 | Ver «Endpoints». |
-| 400 | Cuerpo, UUID, email, campos no permitidos, parámetros, cuerpo con datos en desactivar/reactivar. |
-| 404 | Técnico inexistente; rutas `PATCH`/`DELETE`. |
-| 409 | Email en uso; transición de `active` no aplicable; estado cambiado durante la operación. |
+| 400 | Cuerpo, UUID, email, campos no permitidos o no editables, `PATCH` vacío, parámetros, cuerpo con datos en desactivar/reactivar. |
+| 404 | Técnico inexistente; ruta `DELETE`. |
+| 409 | Email en uso (registro o edición); transición de `active` no aplicable; estado cambiado durante la operación. |
+| 413 | Cuerpo JSON demasiado grande (límite común de `express.json`). |
 | 503 | Cola global llena o tiempo de espera agotado. |
 | 500 | Error inesperado (mensaje genérico). |
 
@@ -116,6 +155,7 @@ Mismas reglas comunes que `GET /api/elements` y `GET /api/incidents` (`validatio
 | Operación | Si el intento anterior se confirmó | Respuesta |
 |---|---|---|
 | `POST /api/technicians` | UUID generado fuera de la función transaccional; `MERGE … ON CREATE SET`. La comprobación de email excluye el propio `id`, así que el reintento no se detecta como duplicado. | Idempotente: **201** con el mismo técnico. |
+| `PATCH /api/technicians/:id` | Se vuelven a asignar los mismos valores; la comprobación de email excluye el propio `id`. | **200** con el técnico editado. |
 | `deactivate` / `reactivate` | La lectura encuentra el valor de destino. | **409** aunque la operación se aplicó. |
 
 ## Validación en AuraDB
@@ -140,7 +180,7 @@ Campaña del 2026-12-06, con dos instancias del backend sobre la misma base y ca
   - paginación y página fuera de rango;
   - parámetros inválidos → 400;
   - `total` igual al número de nodos `Technician`.
-- **Desactivar y reactivar:** 200; repetir → 409. Ni la repetición, ni un cuerpo con datos, ni un `id` inexistente modifican el nodo. `PATCH` y `DELETE` → 404.
+- **Desactivar y reactivar:** 200; repetir → 409. Ni la repetición, ni un cuerpo con datos, ni un `id` inexistente modifican el nodo. `PATCH` y `DELETE` → 404 (la campaña es anterior a la edición; `PATCH` no se ha validado en AuraDB).
 - **`ASSIGNED_TO` se conserva** al desactivar y al reactivar un técnico asignado. Un técnico inactivo no admite asignaciones nuevas (409).
 - **Unicidad de `email` con concurrencia:**
   - una instancia, 4 registros simultáneos con el mismo email: 1×201 y 3×409, un nodo;
@@ -148,8 +188,53 @@ Campaña del 2026-12-06, con dos instancias del backend sobre la misma base y ca
   - intercalado forzado dentro del proceso: dos colas y la comprobación de email retenida hasta que ambas transacciones la superaron. Neo4j rechazó la segunda escritura con `Neo.ClientError.Schema.ConstraintValidationFailed` (`technician_email_unique`), el servicio la tradujo a 409 `EMAIL_IN_USE` y quedó un único nodo. Así se demuestra que la restricción, y no solo la cola, garantiza la unicidad.
 - **Reintento** de `CREATE_TECHNICIAN` con el mismo `id`: un solo nodo.
 
+## Validación de `PATCH` en AuraDB
+
+Campaña del **2026-12-07** contra `MapaTI-Development` (Neo4j **5.27-aura**, Enterprise; identificador de instancia confirmado por el responsable en Aura Console). Resultado: **84 PASS, 0 FAIL**, sin respuestas 5xx ni resultados ambiguos (64 peticiones HTTP).
+
+**Condiciones:**
+
+- Preflight de solo lectura antes de escribir: host del identificador confirmado, versión 5.27, las cuatro restricciones y los seis índices ONLINE, grafo vacío (0 nodos, 0 relaciones).
+- **Una sola instancia** del backend.
+- Datos sintéticos (`@example.invalid`, prefijo de campaña) con UUID registrados en un manifest fuera del repositorio, actualizado tras cada alta.
+- Todas las escrituras funcionales por la API (`runWrite` y la cola global). Cada escritura se contrastó con un `GET` posterior **y** con una lectura directa del nodo en Neo4j.
+
+**Comprobado:**
+
+- **`UPDATE_TECHNICIAN` se ejecuta en Neo4j 5.27.** La respuesta, el `GET` y el nodo coinciden en cada caso; el nodo solo tiene `id`, `name`, `specialty?`, `email?` y `active`, sin fechas.
+- **Edición parcial:** cambiar solo `name`, o solo `specialty`, conserva los demás campos; `specialty` + `email` juntos se aplican.
+- **Eliminar opcionales:** `specialty` y `email` con `null`, con `""` y (`specialty`) en blanco eliminan la propiedad del nodo, como en `PATCH /api/elements/:id`.
+- **Idempotencia:** enviar los valores ya guardados → 200, y el nodo y sus relaciones quedan idénticos.
+- **Normalización de `email`:** con espacios, tabulador y mayúsculas → se guarda recortado y en minúsculas. El propio email con otra capitalización → 200, sin conflicto.
+- **Conflicto de `email`:** `PATCH` del técnico B con el email de A (exacto, o con mayúsculas y espacios) → **409** `El email ya está en uso por otro técnico.`, sin detalles internos. Con `name` + email de A, tampoco se aplica el `name`. B y A quedan intactos.
+- **Restricción nativa `technician_email_unique`:**
+  - existe: `NODE_PROPERTY_UNIQUENESS` sobre `:Technician(email)`, con su índice ONLINE;
+  - un `CREATE` directo con el email de A, en una transacción explícita que nunca se confirmó, fue rechazado por AuraDB con **`Neo.ClientError.Schema.ConstraintValidationFailed`**;
+  - tras el *rollback* no existe el nodo de prueba y el número de técnicos no cambió;
+  - el código real coincide con `CONSTRAINT_VIOLATION_CODE` del servicio.
+- **Validaciones (400, sin escribir):** `{}`, `name` en blanco, `name: null`, `active`, `createdAt`, `updatedAt`, propiedad desconocida, `id`, email con formato no válido, y un cambio válido junto con un campo no editable. Un UUID inexistente → 404, sin crear nodos; un id que no es UUID → 400. Nodos y totales sin cambios tras todos ellos.
+- **`ASSIGNED_TO` se conserva:** con un incidente abierto asignado al técnico A, renombrarlo mantiene la **misma** relación `ASSIGNED_TO` (mismo `elementId`) y la misma `OCCURRED_ON`, sin crear ni eliminar ninguna (4 nodos y 2 relaciones antes y después). El detalle y el listado del incidente muestran el nombre nuevo, y ninguna respuesta de `Incident` contiene la clave `email` ni la dirección.
+- **Estado del grafo:** solo los nodos de la campaña, cada uno con su única etiqueta, y solo `OCCURRED_ON` (Incident→Element) y `ASSIGNED_TO` (Incident→Technician). Los valores de Neo4j coinciden con los de la API.
+- **Limpieza:** solo con los UUID del manifest:
+  - `DELETE r` explícito: 1 `ASSIGNED_TO` y 1 `OCCURRED_ON`;
+  - `DELETE n` explícito: 1 `Incident`, 1 `Element` y 2 `Technician`; el nodo de prueba nunca existió;
+  - ninguna relación fuera del manifest;
+  - estado final: **0 nodos y 0 relaciones**, con las cuatro restricciones y los seis índices intactos y ONLINE.
+
+**No comprobado en AuraDB:**
+
+- Que el **endpoint** traduzca a 409 un rechazo de la restricción producido en una carrera real. La campaña comprobó por separado:
+  - que la comprobación previa del servicio detecta el conflicto (409 por la API);
+  - que AuraDB lanza el código que el servicio espera (prueba directa).
+
+  La rama del manejador que convierte ese error en 409 solo está cubierta por las pruebas con dobles.
+- Concurrencia entre varias instancias del backend (fuera de la arquitectura soportada).
+- Las escrituras desde la interfaz web: la campaña usó la API directamente.
+
 ## Limitaciones
 
-- Sin edición de `name`, `specialty` ni `email` (permitida por el modelo, no implementada).
-- La unicidad de `email` depende de la cola (una instancia) y de la restricción `technician_email_unique`, definida en `backend/src/scripts/init-neo4j.js`. Existe y está ONLINE en `MapaTI-Development` (comprobado el 2026-12-06). Si falta en otra instancia, con varias instancias del backend podrían duplicarse emails.
+- El paso del endpoint `PATCH` por el manejador del error de restricción ante una carrera real no se ha provocado en AuraDB (cubierto con dobles; ver «Validación de `PATCH` en AuraDB»).
+- Sin fechas de alta ni de modificación: el modelo v0.3 no las define.
+- Edición sin control optimista de concurrencia (última escritura gana).
+- La unicidad de `email` depende de la cola (una instancia) y de la restricción `technician_email_unique`, definida en `backend/src/scripts/init-neo4j.js`. Existe y está ONLINE en `MapaTI-Development` (comprobado el 2026-12-06 y de nuevo el 2026-12-07). En la campaña del 2026-12-07, AuraDB rechazó con ella un alta directa con un email repetido (`Neo.ClientError.Schema.ConstraintValidationFailed`). Que el endpoint `PATCH` traduzca a 409 ese rechazo en una carrera real sigue sin provocarse en AuraDB (ver «Validación de `PATCH` en AuraDB»). Si falta en otra instancia, con varias instancias del backend podrían duplicarse emails.
 - Validación de formato de email sencilla.

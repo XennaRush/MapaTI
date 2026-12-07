@@ -10,12 +10,13 @@ Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + 
 | `api-elementos.md` | API de `Element`. |
 | `api-relaciones.md` | API de `DEPENDS_ON` y `CONNECTED_TO`. |
 | `api-incidentes.md` | API de `Incident`, `OCCURRED_ON` y `ASSIGNED_TO`. |
-| `api-tecnicos.md` | API mínima de `Technician`. |
+| `api-tecnicos.md` | API de `Technician`: registro, consulta, listado, edición (`PATCH`), desactivación y reactivación. |
 | `api-impacto.md` | Análisis de impacto (`GET /api/elements/:id/impact`): solo lectura, recorre `DEPENDS_ON`. |
 | `frontend.md` | Frontend: tecnologías, estructura, rutas, cliente HTTP, contratos consumidos, CORS, estilos, ejecución y pruebas. |
 | `graph-explorer.md` | Explorador gráfico de la infraestructura (`/relationships`, V1): Cytoscape.js, transformación, dirección, expansión progresiva, caché, accesibilidad, consistencia y limitaciones. |
 | `impact-analysis-ui.md` | Interfaz del análisis de impacto (V1): pantalla `/impact`, contrato consumido, resultados, truncamiento, overlay sobre el mapa (`impactId`), afectados fuera del mapa, caché, estados, accesibilidad y limitaciones. |
-| `incidents-ui.md` | Interfaz de incidentes (V1): inventario, registro, detalle, edición, ciclo de vida, eliminación, asignación de técnicos existentes, relación con elementos, impacto y mapa, caché, resultados ambiguos y limitaciones. |
+| `incidents-ui.md` | Interfaz de incidentes (V1): inventario, registro, detalle, edición, ciclo de vida, eliminación, asignación de técnicos activos, relación con elementos, impacto y mapa, caché, resultados ambiguos y limitaciones. |
+| `technicians-ui.md` | Interfaz de administración de técnicos (V1): listado, registro, detalle, edición, desactivación y reactivación; `PATCH` del backend; integración con el selector de Incidentes; caché, errores, carga diferida y limitaciones. |
 
 ## Arquitectura operativa: una sola instancia del backend
 

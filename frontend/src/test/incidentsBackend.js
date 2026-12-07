@@ -1,5 +1,8 @@
 /**
- * SOLO para pruebas: backend simulado de Incident y Technician.
+ * SOLO para pruebas: backend simulado de Incident y Technician (incluida la
+ * administración de técnicos: alta, consulta, edición, desactivar, reactivar),
+ * sobre un único estado: las asignaciones de los incidentes y los técnicos
+ * son los mismos objetos, como en el grafo real.
  *
  * Usa la validación REAL del backend (backend/src/validation/*.js) y sus
  * mensajes y reglas de transición (services/incident.service.js): un cuerpo
@@ -16,7 +19,13 @@ import {
   validateListIncidentsQuery,
   validateUpdateIncidentInput,
 } from '../../../backend/src/validation/incident.validation.js';
-import { validateListTechniciansQuery } from '../../../backend/src/validation/technician.validation.js';
+import {
+  validateCreateTechnicianInput,
+  validateListTechniciansQuery,
+  validateTechnicianId,
+  validateUpdateTechnicianInput,
+} from '../../../backend/src/validation/technician.validation.js';
+import { TECHNICIAN_MESSAGES as TM } from '../../../backend/src/services/technician.service.js';
 import { INCIDENT_MESSAGES as M, INCIDENT_TRANSITIONS, transitionConflictMessage } from '../../../backend/src/services/incident.service.js';
 import { jsonResponse, listBody } from './utils.jsx';
 
@@ -99,17 +108,55 @@ export function createIncidentsBackend({ elements, incidents = [], technicians =
 
   function listTechnicians(url) {
     const q = validateListTechniciansQuery(Object.fromEntries(url.searchParams));
+    const byName = (a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0);
     const found = techs
       .filter((t) => (q.active === null || t.active === q.active) && (!q.search || t.name.toLowerCase().includes(q.search.toLowerCase())))
-      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id));
-    return jsonResponse(200, listBody(found.slice(q.skip, q.skip + q.limit), { page: q.page, limit: q.limit, total: found.length }));
+      .sort((a, b) => (q.sortOrder === 'asc' ? byName(a, b) : byName(b, a)) || (a.id < b.id ? -1 : 1));
+    return jsonResponse(200, listBody(found.slice(q.skip, q.skip + q.limit).map((t) => ({ ...t })), { page: q.page, limit: q.limit, total: found.length }));
+  }
+
+  /** Reglas de technician.service.js: email único (sin contar el propio), 404, 409 de active. */
+  const emailInUse = (email, exceptId) => techs.some((t) => t.email === email && t.id !== exceptId);
+  let techSeq = 0;
+
+  function handleTechnicians(method, rawId, action, body, url) {
+    if (!rawId && method === 'GET') return listTechnicians(url);
+    if (!rawId && method === 'POST') {
+      const data = validateCreateTechnicianInput(body);
+      if (data.optional.email !== undefined && emailInUse(data.optional.email, null)) return error(409, TM.EMAIL_IN_USE);
+      const created = { id: `7e000000-0000-4000-8000-${String(500 + ++techSeq).padStart(12, '0')}`, name: data.name, ...data.optional, active: true };
+      techs.push(created);
+      return jsonResponse(201, { status: 'ok', data: { ...created } });
+    }
+    const id = validateTechnicianId(rawId);
+    const target = techs.find((t) => t.id === id);
+    if (!action && method === 'GET') return target ? jsonResponse(200, { status: 'ok', data: { ...target } }) : error(404, TM.NOT_FOUND);
+    if (!action && method === 'PATCH') {
+      const changes = validateUpdateTechnicianInput(body);
+      if (!target) return error(404, TM.NOT_FOUND);
+      if (typeof changes.email === 'string' && emailInUse(changes.email, id)) return error(409, TM.EMAIL_IN_USE);
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null) delete target[key];
+        else target[key] = value;
+      }
+      return jsonResponse(200, { status: 'ok', data: { ...target } });
+    }
+    if ((action === 'deactivate' || action === 'reactivate') && method === 'POST') {
+      validateEmptyBody(body);
+      if (!target) return error(404, TM.NOT_FOUND);
+      const from = action === 'deactivate';
+      if (target.active !== from) return error(409, from ? TM.ALREADY_INACTIVE : TM.ALREADY_ACTIVE);
+      target.active = !from;
+      return jsonResponse(200, { status: 'ok', data: { ...target } });
+    }
+    return error(404, 'Recurso no encontrado.');
   }
 
   function handle(url, init) {
     const method = init.method ?? 'GET';
     const body = init.body === undefined ? undefined : JSON.parse(init.body);
     const parts = url.pathname.split('/').filter(Boolean); // ['api', 'incidents', id?, action?]
-    if (parts[1] === 'technicians' && parts.length === 2 && method === 'GET') return listTechnicians(url);
+    if (parts[1] === 'technicians') return handleTechnicians(method, parts[2], parts[3], body, url);
     if (parts[1] !== 'incidents') return error(404, 'Recurso no encontrado.');
     const [, , rawId, action] = parts;
 

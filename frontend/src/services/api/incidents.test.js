@@ -18,7 +18,6 @@ import {
   unassignTechnician,
   updateIncident,
 } from './incidents.js';
-import { listTechnicians } from './technicians.js';
 
 const ID = '9a1b2c3d-0000-4000-8000-000000000001';
 const EL = '11111111-1111-4111-8111-111111111111';
@@ -217,23 +216,5 @@ describe('escrituras', () => {
   it('respuesta 2xx con otra forma: error de respuesta inesperada', async () => {
     const { client } = clientWith({ 'POST /api/incidents': () => ok({ id: ID }, 201) });
     await expect(createIncident(client, { title: 'x', severity: 'low', elementId: EL })).rejects.toMatchObject({ kind: 'parse' });
-  });
-});
-
-describe('GET /api/technicians (selector de asignación)', () => {
-  it('solo activos, búsqueda por nombre, orden por nombre; descarta el email', async () => {
-    const tech = { id: TECH, name: 'Ana Pérez', specialty: 'Almacenamiento', email: 'ana@example.test', active: true };
-    const { client, fetchMock } = clientWith({ '/api/technicians': () => jsonResponse(200, listBody([tech, { id: 'x', name: 'Sin especialidad', active: true }])) });
-    const result = await listTechnicians(client, { page: 1, limit: 10, active: true, search: 'ana' });
-    expect(result.items).toEqual([{ id: TECH, name: 'Ana Pérez', specialty: 'Almacenamiento', active: true }, { id: 'x', name: 'Sin especialidad', active: true }]);
-    expect(JSON.stringify(result)).not.toContain('@');
-    const params = Object.fromEntries(fetchMock.requests()[0].url.searchParams);
-    expect(params).toEqual({ page: '1', limit: '10', active: 'true', search: 'ana', sortBy: 'name', sortOrder: 'asc' });
-    expect(technicianValidation.validateListTechniciansQuery(params)).toMatchObject({ active: true, search: 'ana' });
-  });
-
-  it('respuesta mal formada: error', async () => {
-    const { client } = clientWith({ '/api/technicians': () => jsonResponse(200, listBody([{ id: TECH, name: 'Ana' }])) });
-    await expect(listTechnicians(client, { page: 1, limit: 10, active: true })).rejects.toMatchObject({ kind: 'parse' });
   });
 });

@@ -2,7 +2,7 @@
 
 Interfaz web de MapaTI (`frontend/`). Consume la API REST del backend. No accede a Neo4j, no conoce credenciales y no guarda estado propio fuera del navegador.
 
-**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación), la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja) el módulo **Relaciones**: el **explorador gráfico** de la infraestructura (Infrastructure Graph Explorer V1, solo consulta, expansión progresiva desde un elemento raíz; detalle en `graph-explorer.md`) el **Análisis de impacto** (pantalla `/impact` y resaltado sobre el mapa; detalle en `impact-analysis-ui.md`) y la **gestión de incidentes** (inventario, registro, detalle, edición, ciclo de vida, eliminación y asignación de técnicos existentes; detalle en `incidents-ui.md`). Técnicos sigue pendiente como módulo de administración: aparece como «En desarrollo» y muestra una página informativa, sin datos ni acciones; los técnicos existentes se asignan desde el detalle de cada incidente.
+**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación), la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja) el módulo **Relaciones**: el **explorador gráfico** de la infraestructura (Infrastructure Graph Explorer V1, solo consulta, expansión progresiva desde un elemento raíz; detalle en `graph-explorer.md`) el **Análisis de impacto** (pantalla `/impact` y resaltado sobre el mapa; detalle en `impact-analysis-ui.md`) la **gestión de incidentes** (inventario, registro, detalle, edición, ciclo de vida, eliminación y asignación de técnicos activos; detalle en `incidents-ui.md`) y la **administración de técnicos** (listado, registro, detalle, edición, desactivación y reactivación; detalle en `technicians-ui.md`). Los seis módulos están disponibles.
 
 ## Tecnologías
 
@@ -33,7 +33,7 @@ frontend/
     ├── app/
     │   ├── AppProviders.jsx  # ApiClientProvider + QueryClientProvider
     │   ├── routes.jsx        # tabla de rutas (objetos de ruta)
-    │   ├── modules.js        # registro de módulos (navegación, panel, páginas «en desarrollo»)
+    │   ├── modules.js        # registro de módulos (navegación y panel)
     │   └── queryClient.js    # política de reintentos y caché
     ├── components/
     │   ├── layout/           # AppLayout, Sidebar, Topbar
@@ -52,7 +52,10 @@ frontend/
     │   ├── incidents/        # incidentes (carga diferida, entrada IncidentsRoutes.js): incidentModel (puro), useIncidents, IncidentsPage, IncidentsFilters,
     │   │                     # IncidentsTable, IncidentCreatePage, IncidentDetailPage, IncidentForm,
     │   │                     # IncidentBadges, IncidentTechnician (asignación y selector de técnicos)
-    │   └── modules/          # ModulePlaceholderPage, NotFoundPage, RouteStates (carga y error de rutas diferidas)
+    │   ├── technicians/      # técnicos (carga diferida, entrada TechniciansRoutes.js): technicianModel (puro), useTechnicians (compartido con
+    │   │                     # el selector de incidentes), TechniciansPage, TechniciansFilters, TechniciansTable, TechnicianForm,
+    │   │                     # TechnicianCreatePage, TechnicianDetailPage, TechnicianStatusBadge, useTechnicianStatusAction
+    │   └── modules/          # ModulePlaceholderPage (sin uso: todos los módulos disponibles), NotFoundPage, RouteStates (carga y error de rutas diferidas)
     ├── hooks/                # useUnsavedChangesGuard
     ├── services/api/         # client, config, contracts, elements, relationships, impact, incidents, technicians,
     │                         # health, ApiClientContext
@@ -76,7 +79,9 @@ Cada funcionalidad vive en `features/<nombre>/`, con sus componentes, hooks y es
 | `/incidents` | (Carga diferida, como `/incidents/new` y `/incidents/:id`.) Inventario de incidentes con búsqueda por título, filtros (estado, gravedad, elemento), orden y paginación en la URL | `GET /api/incidents`; `GET /api/elements/:id` (filtro por elemento) |
 | `/incidents/new` | Registro de un incidente; `?elementId=<uuid>` preselecciona el elemento afectado | `GET /api/elements` (selector), `GET /api/elements/:id`, `POST /api/incidents` |
 | `/incidents/:id` | Detalle: edición, ciclo de vida, eliminación (solo abiertos), técnico asignado y accesos al elemento, al análisis de impacto y al mapa | `GET`, `PATCH`, `DELETE /api/incidents/:id`; `POST /api/incidents/:id/start` \| `resolve` \| `close`; `PUT` y `DELETE /api/incidents/:id/technician`; `GET /api/technicians` (selector) |
-| `/technicians` | Página «En desarrollo» | ninguna |
+| `/technicians` | (Carga diferida, como `/technicians/new` y `/technicians/:id`.) Listado de técnicos con búsqueda por nombre, filtro de estado, orden y paginación en la URL | `GET /api/technicians` |
+| `/technicians/new` | Registro de un técnico | `POST /api/technicians` |
+| `/technicians/:id` | Detalle: edición, desactivar y reactivar | `GET` y `PATCH /api/technicians/:id`; `POST /api/technicians/:id/deactivate` \| `reactivate` |
 | `*` | Página no encontrada | ninguna |
 
 La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/health/neo4j` (cada 30 s) para el indicador de conexión. Usa la misma caché que el panel.
@@ -109,7 +114,7 @@ La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/h
 
 ## Contratos consumidos
 
-El backend es la autoridad. `src/services/api/contracts.js` reproduce los catálogos y límites de `backend/src/validation/element.validation.js`, y `contracts.test.js` los compara con las constantes del backend: si el backend cambia, la prueba falla. Los catálogos y límites de incidentes y técnicos (`INCIDENT_*`, `TECHNICIAN_*`) se comparan igual en `services/api/incidents.test.js`. Referencias completas: `api-elementos.md`, `api-relaciones.md`, `api-incidentes.md`, `api-tecnicos.md` y `api-impacto.md`.
+El backend es la autoridad. `src/services/api/contracts.js` reproduce los catálogos y límites de `backend/src/validation/element.validation.js`, y `contracts.test.js` los compara con las constantes del backend: si el backend cambia, la prueba falla. Los catálogos y límites de incidentes (`INCIDENT_*`) se comparan igual en `services/api/incidents.test.js`, y los de técnicos (`TECHNICIAN_*`) en `services/api/technicians.test.js`. Referencias completas: `api-elementos.md`, `api-relaciones.md`, `api-incidentes.md`, `api-tecnicos.md` y `api-impacto.md`.
 
 ### `GET /api/health`
 
@@ -240,7 +245,7 @@ No se ha modificado el backend: no había bloqueo de integración.
 
 ## Estado remoto
 
-TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]`, `['relationships', 'connections', id]`, `['graph', 'neighborhood', id]` (explorador gráfico; dura lo que la sesión del explorador, ver `graph-explorer.md`) `['impact', id]` (análisis de impacto: bajo demanda, sin reintentos, separado de las demás; ver `impact-analysis-ui.md`), `['incidents', 'list', params]`, `['incidents', 'detail', id]` y `['technicians', 'options', params]` (incidentes y selector de técnicos activos; ver `incidents-ui.md`). Las escrituras de elementos invalidan también `['incidents']`, porque cada incidente muestra el nombre, el tipo y el estado de su elemento. La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
+TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]`, `['relationships', 'connections', id]`, `['graph', 'neighborhood', id]` (explorador gráfico; dura lo que la sesión del explorador, ver `graph-explorer.md`) `['impact', id]` (análisis de impacto: bajo demanda, sin reintentos, separado de las demás; ver `impact-analysis-ui.md`), `['incidents', 'list', params]`, `['incidents', 'detail', id]` (ver `incidents-ui.md`), `['technicians', 'list', params]` y `['technicians', 'detail', id]` (administración de técnicos y, con `active: true`, selector de asignación de los incidentes; ver `technicians-ui.md`). Editar, desactivar o reactivar un técnico invalida también `['incidents']`. Las escrituras de elementos invalidan también `['incidents']`, porque cada incidente muestra el nombre, el tipo y el estado de su elemento. La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
 
 ### Consultas
 
@@ -447,11 +452,12 @@ npm run preview        # sirve dist/ en http://localhost:5173
 
 ### Carga diferida
 
-Dos secciones se cargan bajo demanda con `lazy` del router de datos (`lazyRoute` en `routes.jsx`):
+Tres secciones se cargan bajo demanda con `lazy` del router de datos (`lazyRoute` en `routes.jsx`):
 - el explorador gráfico (`/relationships`, por Cytoscape);
-- los incidentes (`/incidents`, `/incidents/new` y `/incidents/:id`, un único fragmento).
+- los incidentes (`/incidents`, `/incidents/new` y `/incidents/:id`, un único fragmento);
+- los técnicos (`/technicians`, `/technicians/new` y `/technicians/:id`, un único fragmento).
 
-El Panel, Elementos y Análisis de impacto van en el fragmento inicial y no descargan ninguna de las dos.
+El Panel, Elementos y Análisis de impacto van en el fragmento inicial y no descargan ninguna de las tres. Las consultas de técnicos que comparten Incidentes y Técnicos (`useTechnicians`) quedan en un fragmento común pequeño, que Vite separa sin configuración.
 
 - **Abrir por URL:** `RouteLoading` aparece dentro del layout mientras llega el fragmento. Es un esqueleto con la forma de una página y el aviso «Cargando la sección…».
 - **Navegar dentro de la aplicación:** se conserva la página actual, con una barra de progreso bajo la barra superior (tras 150 ms), un aviso accesible y `aria-busy` en `<main>`.
@@ -463,12 +469,14 @@ Build de producción:
 
 | Fragmento | Tamaño | Gzip | Se descarga |
 |---|---|---|---|
-| `index-*.js` | 449,33 kB | 137,28 kB | Siempre (493,11 kB / 147,79 kB antes de diferir Incidentes) |
+| `index-*.js` | 448,85 kB | 137,20 kB | Siempre (493,11 kB / 147,79 kB antes de diferir Incidentes) |
 | `index-*.css` | 29,66 kB | 6,08 kB | Siempre |
-| `IncidentsRoutes-*.js` + `.css` | 46,34 kB + 5,14 kB | 13,05 kB + 1,36 kB | Al abrir Incidentes |
+| `IncidentsRoutes-*.js` + `.css` | 45,87 kB + 5,14 kB | 12,86 kB + 1,36 kB | Al abrir Incidentes |
+| `TechniciansRoutes-*.js` | 22,81 kB | 7,17 kB | Al abrir Técnicos |
+| `useTechnicians-*.js` | 2,81 kB | 1,14 kB | Al abrir Incidentes o Técnicos |
 | `GraphExplorerPage-*.js` + `.css` | 474,95 kB + 6,29 kB | 150,04 kB + 1,65 kB | Al abrir el mapa |
 
-Sin `manualChunks` ni dependencias añadidas, y sin advertencias del build. Detalle en `incidents-ui.md` («Carga diferida y rendimiento») y `graph-explorer.md`.
+Sin `manualChunks` ni dependencias añadidas, y sin advertencias del build. Detalle en `incidents-ui.md` («Carga diferida y rendimiento»), `technicians-ui.md` («Carga diferida») y `graph-explorer.md`.
 
 `dist/` es estático. Para servirlo en producción hace falta un servidor que devuelva `index.html` en cualquier ruta (enrutado del lado del cliente).
 
@@ -503,21 +511,22 @@ npm run test:watch
 | `features/elements/ElementsPage.test.jsx` | Esqueletos, tabla y opcionales; filtros, búsqueda con espera, orden, paginación y tamaño de página; vacío, sin coincidencias, página fuera de rango; error de red con reintento, 400 y 500; detalle, 404 y 400, volver conservando filtros. |
 | `features/graph/graphModel.test.js`, `useGraphExplorer.test.jsx`, `GraphExplorer.test.jsx`, `GraphLifecycle.test.jsx`, `GraphSynthetic.test.jsx` | Explorador gráfico: transformación, dirección, dedupe, selector de raíz, `rootId`, expansión, concurrencia y restablecimiento, caché y su alcance, errores, interfaz, accesibilidad, ciclo de vida de Cytoscape (también en StrictMode) y grafos sintéticos de 25 a 200 elementos. Cytoscape real en modo headless (`vi.mock` solo en pruebas). Detalle en `graph-explorer.md`. |
 | `services/api/impact.test.js`, `features/impact/impactModel.test.js`, `ImpactAnalysisPage.test.jsx`, `features/graph/GraphImpact.test.jsx` | Análisis de impacto: contrato y su validación (respuestas construidas con el backend real), errores, cancelación; modelo puro; pantalla `/impact` (selector, URL, ejecución, resultados, truncado, inactivo, reanálisis, errores, caché, StrictMode, teclado, navegación, detalle del elemento); overlay en el mapa, URL `rootId`/`impactId`, afectados fuera del mapa, limpiar, respuestas antiguas y ciclo de vida. Detalle en `impact-analysis-ui.md`. |
-| `services/api/incidents.test.js`, `features/incidents/incidentModel.test.js`, `IncidentsPage.test.jsx`, `IncidentDetail.test.jsx` | Incidentes: contratos frente al backend, las 10 operaciones y el listado de técnicos (email descartado), errores 400/404/409/413/503/500, ambigüedad, cancelación; modelo puro con cuerpos y parámetros aceptados por la validación real; inventario, registro, detalle, edición, ciclo de vida, eliminación, asignación, integración con elementos, impacto y mapa, StrictMode y teclado. Backend simulado con la validación real (`test/incidentsBackend.js`). Detalle en `incidents-ui.md`. |
+| `services/api/incidents.test.js`, `features/incidents/incidentModel.test.js`, `IncidentsPage.test.jsx`, `IncidentDetail.test.jsx` | Incidentes: contratos frente al backend, las 10 operaciones, errores 400/404/409/413/503/500, ambigüedad, cancelación; modelo puro con cuerpos y parámetros aceptados por la validación real; inventario, registro, detalle, edición, ciclo de vida, eliminación, asignación, integración con elementos, impacto y mapa, StrictMode y teclado. Backend simulado con la validación real (`test/incidentsBackend.js`). Detalle en `incidents-ui.md`. |
 | `app/IncidentsLazy.test.jsx`, `app/LazyRouteStates.test.jsx`, `app/LazyRouteError.test.jsx` | Carga diferida de Incidentes y estados de las rutas diferidas: qué secciones no lo cargan, carga única para sus tres rutas, rutas por URL, proveedores únicos, estado de carga, error de descarga y cambios sin guardar. Detalle en `incidents-ui.md`. |
-| `app/App.test.jsx` | Navegación, enlace activo, página «En desarrollo» de Técnicos sin llamadas a su API, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; política de reintentos. |
+| `services/api/technicians.test.js`, `features/technicians/technicianModel.test.js`, `Technicians.test.jsx`, `app/TechniciansLazy.test.jsx` | Técnicos: contratos, las 6 operaciones y sus errores; modelo puro (patrón de email igual al del backend, cuerpos y URL aceptados por la validación real); listado, registro, detalle, edición, ciclo de vida, integración con el selector de Incidentes, StrictMode y carga diferida. Detalle en `technicians-ui.md`. |
+| `app/App.test.jsx` | Navegación (seis módulos disponibles), enlace activo, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; política de reintentos. |
 | `components/common/components.test.jsx` | Paginación, estados de error y vacío, avisos (`Notice`), insignias, formato de fechas y duraciones; `Dialog` y `ConfirmDialog`: foco inicial, Tab y Mayús+Tab circulares, Escape, operación en curso, restauración del foco y destino alternativo. |
 
 ## Limitaciones conocidas
 
-- Las escrituras de la interfaz (elementos, relaciones e incidentes) no se han ejecutado contra AuraDB (restricción de estas fases): se validan con pruebas de contrato contra la validación real del backend y con un backend simulado en las pruebas, que reproduce sus reglas documentadas.
+- Las escrituras de la interfaz (elementos, relaciones, incidentes y técnicos) no se han ejecutado contra AuraDB (restricción de estas fases): se validan con pruebas de contrato contra la validación real del backend y con un backend simulado en las pruebas, que reproduce sus reglas documentadas.
 - Edición concurrente: última escritura gana (el backend no tiene control optimista). El formulario no detecta que otro usuario haya cambiado el elemento mientras se edita.
 - Escrituras ambiguas: la interfaz no puede confirmar su resultado. La relectura puede adelantarse a una escritura aún en curso, y en el alta repetir puede crear un duplicado.
 - Las advertencias de desactivar y reactivar se muestran como texto. No enlazan con los incidentes del elemento ni con el área de relaciones.
 - Relaciones: los ciclos solo los detecta el backend; la interfaz no anticipa cuáles se rechazarán. La lista de un elemento puede quedar desactualizada si otro usuario cambia sus relaciones (se corrige al recargar o tras un 404/409). Los listados no se paginan (decisión del backend).
 - Las dependencias entrantes (`dependents`) son de solo consulta en el detalle del elemento requerido.
 - El comportamiento responsivo se ha revisado en CSS, no con pruebas automatizadas: jsdom no aplica media queries.
-- Técnicos no tiene interfaz de administración todavía: los técnicos existentes solo se pueden asignar desde el detalle de un incidente.
+- Técnicos: sin fechas (el modelo no las define), el detalle no lista los incidentes del técnico (el backend no ofrece ese filtro) y sus escrituras no se han ejecutado desde el navegador contra AuraDB (el endpoint `PATCH` sí está validado en AuraDB mediante la API, campaña del 2026-12-07). Limitaciones completas en `technicians-ui.md`.
 - Incidentes: sin historial de transiciones (el backend no lo guarda), escrituras no ejecutadas contra AuraDB en esta fase. Limitaciones completas en `incidents-ui.md`.
 - Análisis de impacto: resultado de una ejecución (no se actualiza solo); el truncamiento no indica cuántos afectados faltan; los afectados fuera del mapa no se dibujan. Limitaciones completas en `impact-analysis-ui.md`.
 - Explorador gráfico: solo consulta. No es una fotografía simultánea de la infraestructura (consultas por elemento, actualización manual) y no tiene límite visual. Limitaciones completas en `graph-explorer.md`.

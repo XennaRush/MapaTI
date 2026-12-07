@@ -1,8 +1,8 @@
 # Interfaz de incidentes (V1)
 
-Gestión de incidentes en el frontend: inventario, registro, detalle, edición, ciclo de vida, eliminación y asignación de técnicos existentes. Conecta cada incidente con su elemento afectado, con el análisis de impacto y con el mapa de la infraestructura.
+Gestión de incidentes en el frontend: inventario, registro, detalle, edición, ciclo de vida, eliminación y asignación de técnicos activos. Conecta cada incidente con su elemento afectado, con el análisis de impacto y con el mapa de la infraestructura.
 
-Contrato del backend: `api-incidentes.md` (rutas en `backend/src/routes/incidents.routes.js`, validación en `backend/src/validation/incident.validation.js`, reglas en `backend/src/services/incident.service.js`) y, para el selector de técnicos, `api-tecnicos.md`. **No hay cambios en el backend, el modelo v0.3, el Cypher ni los contratos.** Al revisar el código y la documentación no se encontraron discrepancias.
+Contrato del backend: `api-incidentes.md` (rutas en `backend/src/routes/incidents.routes.js`, validación en `backend/src/validation/incident.validation.js`, reglas en `backend/src/services/incident.service.js`) y, para el selector de técnicos, `api-tecnicos.md`. **Esta entrega no cambió el backend, el modelo v0.3, el Cypher ni los contratos.** Al revisar el código y la documentación no se encontraron discrepancias. (La administración de técnicos añadió después `PATCH /api/technicians/:id`, sin efecto en los contratos de incidentes: ver `technicians-ui.md`.)
 
 ## Rutas
 
@@ -20,7 +20,7 @@ Desde el detalle de un elemento (`/elements/:id`): **Registrar incidente** (`/in
 |---|---|---|
 | Contratos | `services/api/contracts.js` | Catálogos (`severity`, `status`), campos editables, orden, predeterminados y límites. `incidents.test.js` los compara con las constantes del backend. |
 | API | `services/api/incidents.js` | Las 10 operaciones de incidentes por el cliente HTTP centralizado. Valida la forma de cada respuesta 2xx y copia solo las propiedades del contrato. |
-| API | `services/api/technicians.js` | `GET /api/technicians` para el selector. **Descarta el `email`** de cada técnico. |
+| Técnicos | `features/technicians/useTechnicians.js` (`useActiveTechnicianOptions`) | Consulta compartida con la administración de técnicos (`technicians-ui.md`). Su `select` **descarta el `email`** antes de entregar los técnicos al selector. |
 | Modelo | `features/incidents/incidentModel.js` | Funciones puras: etiquetas, transición disponible por estado, permisos por estado, cuerpos de alta y edición, estado del inventario ↔ URL, resultado de una operación fallida. |
 | Hooks | `features/incidents/useIncidents.js` | Consultas y mutaciones de TanStack Query con su política de caché. |
 | Pantallas | `IncidentsPage`, `IncidentCreatePage`, `IncidentDetailPage` | Inventario, registro y detalle. |
@@ -72,7 +72,7 @@ Pantalla en dos pasos.
 | Resumen | Título, gravedad y estado (insignias distintas), ciclo de vida, identificador, descripción. |
 | Acciones | La transición disponible, **Editar**, **Eliminar** (solo las que el estado admite) y **Actualizar** (vuelve a consultar). |
 | Elemento afectado | Nombre, tipo, estado y UUID. **Ver elemento** (`/elements/:id`), **Analizar impacto** (`/impact?elementId=`) y **Visualizar en el mapa** (`/relationships?rootId=`). La relación `OCCURRED_ON` es inmutable: no hay forma de cambiar el elemento. |
-| Técnico asignado | Nombre, estado y UUID (sin email: el contrato no lo incluye). Asignar, reasignar y desasignar. |
+| Técnico asignado | Nombre (enlace a su ficha, `/technicians/:id`), estado y UUID (sin email: el contrato no lo incluye). Asignar, reasignar y desasignar. |
 | Fechas | `reportedAt`, `resolvedAt` (solo si existe) y `updatedAt`. Se indica que el backend no guarda la fecha de cada cambio de estado: no se inventan. |
 
 Los avisos de resultado viven a nivel de página: siguen visibles aunque el incidente deje de existir (p. ej. una eliminación ambigua seguida de un 404).
@@ -137,9 +137,9 @@ La tabla reproduce `INCIDENT_TRANSITIONS` del backend: una prueba lo comprueba. 
 - Si el técnico no existe (404) o se desactivó entretanto (409), el diálogo sigue abierto con el motivo y la lista de técnicos se vuelve a pedir.
 - Cualquier otro rechazo también se muestra en el diálogo.
 
-**Sin técnicos activos:** estado vacío que explica que no hay técnicos activos y que MapaTI todavía no tiene interfaz para administrarlos. No se crean técnicos ni registros de ejemplo.
+**Sin técnicos activos:** estado vacío que lo explica, con «Ir a la administración de técnicos» y «Volver a consultar». No se crean técnicos ni registros de ejemplo.
 
-**Alcance:** el selector **asigna técnicos existentes; no los administra**. El alta, la desactivación y la reactivación de técnicos (Technicians UI) siguen pendientes.
+**Alcance:** el selector **asigna técnicos activos; no los administra**. El alta, la edición, la desactivación y la reactivación están en la administración de técnicos (`technicians-ui.md`). Esas escrituras invalidan los listados de técnicos (también los del selector) y, salvo el alta, los incidentes.
 
 ## Relación con Elements, Impact Analysis y Graph Explorer
 
@@ -156,7 +156,7 @@ La tabla reproduce `INCIDENT_TRANSITIONS` del backend: una prueba lo comprueba. 
 |---|---|
 | `['incidents', 'list', params]` | Página del inventario (conserva la anterior mientras llega la nueva). |
 | `['incidents', 'detail', id]` | Incidente con elemento y técnico. |
-| `['technicians', 'options', params]` | Página de técnicos activos del selector (sin email). |
+| `['technicians', 'list', params]` | Página de técnicos activos del selector (`active: true`). Clave compartida con la administración; el componente recibe los datos sin email (`select`). |
 
 Las claves están separadas de Elements (`['elements', …]`), Relationships (`['relationships', …]`), las vecindades del mapa (`['graph', …]`) y el análisis de impacto (`['impact', …]`).
 
@@ -200,7 +200,7 @@ Repetir manualmente una operación ambigua puede responder 409 o 404 aunque la p
 - Las escrituras de esta interfaz no se han ejecutado contra AuraDB (restricción de esta fase). Se validan con pruebas de contrato contra la validación real del backend y con un backend simulado que usa esa validación.
 - No hay historial de transiciones: el backend solo guarda `reportedAt`, `updatedAt` y `resolvedAt`.
 - El detalle del técnico no incluye email ni especialidad (contrato). El selector muestra la especialidad, que sí viene en `GET /api/technicians`.
-- No existe administración de técnicos (Technicians UI pendiente). Si no hay técnicos activos, no se puede asignar desde la interfaz.
+- Si no hay técnicos activos, hay que registrarlos o reactivarlos en la administración de técnicos antes de asignar.
 - El detalle del elemento enlaza con sus incidentes, pero no los lista en su propia página (`GET /api/elements/:id/incidents` no se usa todavía).
 - Los incidentes no aparecen en el mapa ni influyen en el análisis de impacto (decisión de alcance: el mapa es la topología de elementos).
 - Con varias instancias del backend o escrituras externas podría haber más de una `ASSIGNED_TO`; el contrato devuelve un solo técnico (`api-incidentes.md`). Fuera de la arquitectura soportada.
@@ -210,11 +210,11 @@ Repetir manualmente una operación ambigua puede responder 409 o 404 aunque la p
 
 | Archivo | Cubre |
 |---|---|
-| `services/api/incidents.test.js` | Contratos frente a las constantes del backend y sus transiciones. Rutas, métodos y cuerpos de las 10 operaciones y del listado de técnicos; los cuerpos y parámetros pasan la validación real. Validación de forma, `element` nulo, propiedades extra, email descartado. Errores 400, 404, 409, 413, 503 y 500 (sin detalles internos), escritura ambigua, cancelación. |
+| `services/api/incidents.test.js` | Contratos frente a las constantes del backend y sus transiciones. Rutas, métodos y cuerpos de las 10 operaciones; los cuerpos y parámetros pasan la validación real. Validación de forma, `element` nulo, propiedades extra, email descartado del resumen `technician`. El listado de técnicos se prueba en `services/api/technicians.test.js`. Errores 400, 404, 409, 413, 503 y 500 (sin detalles internos), escritura ambigua, cancelación. |
 | `features/incidents/incidentModel.test.js` | Transiciones y permisos por estado frente al backend. Validación previa y cuerpos de alta y edición aceptados por `validateCreateIncidentInput` y `validateUpdateIncidentInput`. Estado del inventario ↔ URL, descarte de valores no válidos y aceptación por `validateListIncidentsQuery`. Resultado de operaciones fallidas. |
 | `features/incidents/IncidentsPage.test.jsx` | Inventario: columnas, sin N+1, sin email, técnico inactivo, búsqueda, filtros, orden y sentido, paginación con filtros, fuera de rango, vacío, sin coincidencias, parámetros no válidos, error y reintento, filtro por elemento desde su ficha. Registro: desde la ficha del elemento (preselección, sin `POST` automático, caché), selector paginado, elemento inactivo con aviso, descripción opcional, «Registrar otro», obligatorios, UUID no válido e inexistente, 400/404/503, resultado ambiguo (aviso de duplicado, sin reintento, consulta), doble envío, cambios sin guardar, inventario invalidado. |
 | `app/IncidentsLazy.test.jsx`, `app/LazyRouteStates.test.jsx`, `app/LazyRouteError.test.jsx` | Carga diferida: Panel, Elementos y Análisis de impacto no cargan el módulo; se carga al navegar a `/incidents`, una sola vez para sus tres rutas; `/incidents/new` y `/incidents/:id` por URL; página anterior conservada con aviso de carga durante la navegación; proveedores únicos (misma caché y cliente HTTP); estado de carga dentro del layout al abrir por URL (también `/relationships`); error de descarga sin texto interno y con la aplicación utilizable; cambios sin guardar (menú, enlaces, ruta diferida de destino, `beforeunload`, desde Elementos hacia Incidentes). El módulo se sustituye con `vi.mock` para contar sus cargas y retenerlo con una promesa, sin temporizadores. |
-| `features/incidents/IncidentDetail.test.jsx` | Detalle (resumen, elemento, accesos, fechas reales, sin email), navegación a Impact Analysis, al mapa (sin nodos de incidentes) y a la ficha, UUID no válido e inexistente, StrictMode. Edición (solo cambios, `null` al vaciar, sin controles no editables, cancelar, cambios sin guardar, permitida en `in_progress`, bloqueada en `resolved`/`closed`, 409, ambigua). Ciclo de vida completo con fechas, cancelar, 409 concurrente, doble pulsación, ambigua, teclado y foco. Eliminación (consecuencias, elemento y técnico conservados, cancelar, 409, ambigua con 404 posterior). Asignación (solo activos, búsqueda, asignar, reasignar con un solo `PUT`, desasignar, técnico inactivo asignado, 404 y 409 del técnico, sin técnicos, ambigua, error del listado). Ficha del elemento → incidentes. |
+| `features/incidents/IncidentDetail.test.jsx` | Detalle (resumen, elemento, accesos, fechas reales, sin email), navegación a Impact Analysis, al mapa (sin nodos de incidentes) y a la ficha, UUID no válido e inexistente, StrictMode. Edición (solo cambios, `null` al vaciar, sin controles no editables, cancelar, cambios sin guardar, permitida en `in_progress`, bloqueada en `resolved`/`closed`, 409, ambigua). Ciclo de vida completo con fechas, cancelar, 409 concurrente, doble pulsación, ambigua, teclado y foco. Eliminación (consecuencias, elemento y técnico conservados, cancelar, 409, ambigua con 404 posterior). Asignación (solo activos, búsqueda, asignar, reasignar con un solo `PUT`, desasignar, técnico inactivo asignado, 404 y 409 del técnico, sin técnicos con enlace a la administración y «Volver a consultar», ambigua, error del listado; enlace a la ficha del técnico). Ficha del elemento → incidentes. |
 
 `test/incidentsBackend.js` (solo pruebas) simula el backend de incidentes y técnicos **con la validación real del backend** y sus mensajes y reglas de transición. Un cuerpo o parámetro que el backend rechazaría también se rechaza en las pruebas de la interfaz.
 
@@ -226,8 +226,9 @@ Las tres rutas de incidentes se cargan **bajo demanda**, con el mismo mecanismo 
 - `routes.jsx` declara `/incidents`, `/incidents/new` y `/incidents/:id` con `lazyRoute(...)`, que hace un `import()` dinámico de `features/incidents/IncidentsRoutes.js`. Ese módulo de entrada reexporta las tres páginas.
 - Vite genera **un solo fragmento** para el módulo (`IncidentsRoutes-*.js` y su CSS), con:
   - las páginas, los componentes, `useIncidents` e `incidentModel`;
-  - `services/api/incidents.js` y `services/api/technicians.js`.
-- Ese código solo se importa desde el módulo de entrada. Nada fuera de `features/incidents/` importa estas piezas de forma estática.
+  - `services/api/incidents.js`.
+- Las consultas de técnicos (`features/technicians/useTechnicians.js` y `services/api/technicians.js`) se comparten con la administración de técnicos. Vite las separa en un fragmento común pequeño (`useTechnicians-*.js`, ≈ 2,8 kB) que se descarga con Incidentes o con Técnicos. Abrir Incidentes **no** descarga la administración de técnicos (`TechniciansRoutes-*.js`).
+- Ese código solo se importa desde los módulos de entrada diferidos. Nada del fragmento inicial importa estas piezas de forma estática.
 - Se descarga la primera vez que se abre cualquiera de las tres rutas. Después, moverse entre ellas, o salir y volver, no descarga nada más.
 - El enlace del menú lateral no precarga el módulo: el fragmento solo se pide al navegar.
 - **Lo compartido sigue en el fragmento inicial y no se duplica:**

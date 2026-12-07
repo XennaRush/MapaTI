@@ -94,9 +94,26 @@ export const INCIDENT_LIST_DEFAULTS = Object.freeze({ page: 1, limit: 20, sortBy
 export const INCIDENT_LIST_MAX_LIMIT = 100;
 export const INCIDENT_SEARCH_MAX_LENGTH = 100;
 
-/** Límites del listado de técnicos (backend/src/validation/technician.validation.js). */
+/** Listado de técnicos (backend/src/validation/technician.validation.js): orden solo por nombre. */
+export const TECHNICIAN_LIST_DEFAULTS = Object.freeze({ page: 1, limit: 20, sortBy: 'name' });
+export const TECHNICIAN_SORT_DEFAULT_ORDER = Object.freeze({ name: 'asc' });
 export const TECHNICIAN_LIST_MAX_LIMIT = 100;
 export const TECHNICIAN_SEARCH_MAX_LENGTH = 100;
+
+/** Campos de registro y de edición (PATCH) de un técnico (modelo v0.3, 3.3 y 6.12). */
+export const TECHNICIAN_EDITABLE_FIELDS = Object.freeze(['name', 'specialty', 'email']);
+
+/** Longitud máxima del email (RFC 5321), la que comprueba el backend. */
+export const TECHNICIAN_EMAIL_MAX_LENGTH = 254;
+
+/**
+ * @typedef {object} Technician Representación de la API (api-tecnicos.md). Sin fechas: el modelo v0.3 no las define.
+ * @property {string} id
+ * @property {string} name
+ * @property {string} [specialty] Se omite si no existe.
+ * @property {string} [email] Se omite si no existe. Normalizado (minúsculas). Solo lo muestra la administración de técnicos.
+ * @property {boolean} active
+ */
 
 /**
  * @typedef {object} Incident Representación de la API (api-incidentes.md).

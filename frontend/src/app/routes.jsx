@@ -4,7 +4,7 @@ import { ElementCreatePage } from '../features/elements/ElementCreatePage.jsx';
 import { ElementDetailPage } from '../features/elements/ElementDetailPage.jsx';
 import { ElementsPage } from '../features/elements/ElementsPage.jsx';
 import { ImpactAnalysisPage } from '../features/impact/ImpactAnalysisPage.jsx';
-import { ModulePlaceholderPage, NotFoundPage } from '../features/modules/ModulePlaceholderPage.jsx';
+import { NotFoundPage } from '../features/modules/ModulePlaceholderPage.jsx';
 import { RouteErrorPage, RouteLoading } from '../features/modules/RouteStates.jsx';
 
 /*
@@ -13,9 +13,12 @@ import { RouteErrorPage, RouteLoading } from '../features/modules/RouteStates.js
  * - Explorador gráfico: Cytoscape.js (GraphExplorerPage-*.js).
  * - Incidentes: un único fragmento para sus tres rutas (IncidentsRoutes-*.js);
  *   tras la primera descarga, moverse entre ellas no descarga nada más.
+ * - Técnicos: ídem (TechniciansRoutes-*.js). Las consultas de técnicos que
+ *   comparte con el selector de Incidentes van en un fragmento común a ambos.
  */
 const loadGraphExplorer = () => import('../features/graph/GraphExplorerPage.jsx');
 const loadIncidents = () => import('../features/incidents/IncidentsRoutes.js');
+const loadTechnicians = () => import('../features/technicians/TechniciansRoutes.js');
 
 /**
  * Ruta de carga diferida: `lazy` del router de datos con el componente
@@ -38,9 +41,9 @@ function lazyRoute(path, load, name) {
  * necesario para bloquear la navegación con cambios sin guardar (useBlocker)
  * y para la carga diferida (`lazy`).
  *
- * El explorador gráfico (/relationships) y los incidentes (/incidents…) se
- * cargan bajo demanda: el Panel, Elementos y el análisis de impacto no
- * descargan su código. El análisis de impacto (/impact) es ligero y se carga
+ * El explorador gráfico (/relationships), los incidentes (/incidents…) y los
+ * técnicos (/technicians…) se cargan bajo demanda: el Panel, Elementos y el
+ * análisis de impacto no descargan su código. El análisis de impacto (/impact) es ligero y se carga
  * con la aplicación.
  */
 export const appRoutes = [
@@ -58,7 +61,9 @@ export const appRoutes = [
       lazyRoute('incidents', loadIncidents, 'IncidentsPage'),
       lazyRoute('incidents/new', loadIncidents, 'IncidentCreatePage'),
       lazyRoute('incidents/:id', loadIncidents, 'IncidentDetailPage'),
-      { path: 'technicians', element: <ModulePlaceholderPage moduleKey="technicians" /> },
+      lazyRoute('technicians', loadTechnicians, 'TechniciansPage'),
+      lazyRoute('technicians/new', loadTechnicians, 'TechnicianCreatePage'),
+      lazyRoute('technicians/:id', loadTechnicians, 'TechnicianDetailPage'),
       { path: '*', element: <NotFoundPage /> },
     ],
   },

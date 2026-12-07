@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas, y el análisis de impacto está validado contra AuraDB. Frontend (React + Vite) en desarrollo: ya están disponibles el panel de estado, la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis) y la gestión de incidentes (Incidents), con asignación de técnicos existentes. Pendiente: la administración completa de técnicos (Technicians).
+> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. Las API de relaciones, incidentes, técnicos (incluida la edición) y análisis de impacto están validadas contra AuraDB en campañas de integración con la API real. Frontend (React + Vite) implementado (V1): están disponibles el panel de estado, la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis), la gestión de incidentes (Incidents) y la administración de técnicos (Technicians). Las escrituras de la interfaz no se han ejecutado contra AuraDB desde el navegador.
 
 ## Descripción general
 
@@ -52,7 +52,7 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 |---|---|
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | Implementado (detalle abajo) |
-| Frontend (React + Vite) | En desarrollo. Disponible: panel, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto y gestión de incidentes. Pendiente: administración de técnicos (detalle abajo) |
+| Frontend (React + Vite) | Implementado (V1): panel, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto, gestión de incidentes y administración de técnicos (detalle abajo) |
 | Análisis de impacto | Implementado (backend y frontend) |
 
 Implementado en el backend:
@@ -61,7 +61,7 @@ Implementado en el backend:
 - Gestión de `Element`: alta, consulta, listado, edición y ciclo de vida.
 - Gestión de relaciones `DEPENDS_ON` (sin ciclos) y `CONNECTED_TO`.
 - Gestión de `Incident`: registro sobre un elemento (`OCCURRED_ON`), consulta, listado, transiciones de estado y asignación de técnico (`ASSIGNED_TO`).
-- Gestión de `Technician`: registro, consulta, listado, desactivación y reactivación.
+- Gestión de `Technician`: registro, consulta, listado, edición (`PATCH`), desactivación y reactivación. Validada contra AuraDB, también la edición (campaña del 2026-12-07).
 - Análisis de impacto (`GET /api/elements/:id/impact`): dependientes activos de un elemento por `DEPENDS_ON`, hasta 10 niveles, con detección de truncamiento. Validado contra AuraDB.
 - Validación de entradas, errores HTTP uniformes y cola global de escritura.
 - Pruebas automatizadas (`npm test` en `backend/`).
@@ -110,7 +110,13 @@ Implementado en el frontend (`frontend/`):
   El módulo se carga **bajo demanda**, como el explorador gráfico: su código (≈ 46 kB) solo se descarga al abrir Incidentes, y el fragmento inicial queda en ≈ 449 kB (≈ 137 kB gzip), frente a ≈ 493 kB. Mientras se descarga, la sección muestra un estado de carga dentro del layout; si falla, un aviso con «Reintentar». La protección de cambios sin guardar se mantiene. Detalles en `docs/arquitectura/incidents-ui.md`.
 - Pruebas automatizadas (`npm test` en `frontend/`).
 
-Pendiente en el frontend: la administración de Técnicos (alta, desactivación y reactivación). Aparece en la navegación como «En desarrollo» y no es una pantalla funcional; el selector del detalle de un incidente solo asigna técnicos existentes.
+- **Administración de técnicos** (`/technicians`):
+  - listado con búsqueda por nombre, filtro Activos / Inactivos, orden por nombre y paginación (`GET /api/technicians`);
+  - registro (`POST /api/technicians`) con email normalizado y único (409 conserva lo escrito);
+  - detalle con edición de nombre, especialidad y email (`PATCH /api/technicians/:id`), desactivación con confirmación (las asignaciones se conservan) y reactivación;
+  - comparte consultas y caché con el selector de asignación de los incidentes, que solo ofrece técnicos activos y nunca recibe el email.
+
+  Se carga bajo demanda (≈ 23 kB). El modelo v0.3 no define fechas para los técnicos, así que no se muestran. Detalles en `docs/arquitectura/technicians-ui.md`.
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 
