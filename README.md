@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado, la gestión de elementos (inventario, registro, edición, desactivación y reactivación) y la gestión de sus dependencias y conexiones desde el detalle de cada elemento; el resto de módulos aún no tiene interfaz.
+> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado, la gestión de elementos (inventario, registro, edición, desactivación y reactivación), la gestión de sus dependencias y conexiones desde el detalle de cada elemento y un explorador gráfico de la infraestructura (solo consulta); el resto de módulos aún no tiene interfaz.
 
 ## Descripción general
 
@@ -52,7 +52,7 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 |---|---|
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | En desarrollo (detalle abajo) |
-| Frontend (React + Vite) | En desarrollo: panel, gestión de elementos y de sus relaciones (detalle abajo) |
+| Frontend (React + Vite) | En desarrollo: panel, gestión de elementos y de sus relaciones, explorador gráfico (detalle abajo) |
 | Análisis de impacto | Implementado (backend) |
 
 Implementado en el backend:
@@ -84,9 +84,17 @@ Implementado en el frontend (`frontend/`):
   - «Este elemento depende de»: dependencias `DEPENDS_ON` del elemento hacia lo que necesita (`GET`, `POST` y `DELETE` de `/api/elements/:id/dependencies`), con los elementos que dependen de él aparte, solo para consulta;
   - «Elementos conectados»: conexiones `CONNECTED_TO`, sin dirección (`/api/elements/:id/connections`);
   - selector de elementos activos con búsqueda y paginación (`GET /api/elements`), confirmación de la baja (solo se elimina la relación, nunca un elemento) y mensajes del backend para autorrelaciones, duplicados, ciclos y elementos inactivos. Los ciclos los detecta el backend. Las escrituras siguen la misma política de 60 s, sin reintentos y con resultados no confirmados cuando falta la respuesta.
+- **Explorador gráfico** (módulo Relaciones, `/relationships`), con Cytoscape.js:
+  - mapa de dependencias `DEPENDS_ON` (con flecha del dependiente al requerido) y conexiones `CONNECTED_TO` (sin dirección);
+  - expansión progresiva desde un elemento raíz elegido en un selector o con `?rootId=`; también se abre con «Explorar en mapa» desde el detalle del elemento;
+  - solo consulta (`GET` de elementos, dependencias y conexiones);
+  - vista alternativa en texto accesible por teclado;
+  - no es una fotografía simultánea de toda la infraestructura: cada elemento se consulta por separado y se actualiza a mano.
+
+  Detalles en `docs/arquitectura/graph-explorer.md`.
 - Pruebas automatizadas (`npm test` en `frontend/`).
 
-Pendiente en el frontend: vista global de Relaciones (explorador gráfico de la infraestructura), Análisis de impacto, Incidentes y Técnicos. Aparecen en la navegación como «En desarrollo» y no son pantallas funcionales.
+Pendiente en el frontend: Análisis de impacto, Incidentes y Técnicos. Aparecen en la navegación como «En desarrollo» y no son pantallas funcionales.
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 

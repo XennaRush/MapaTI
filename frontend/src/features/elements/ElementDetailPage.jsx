@@ -126,6 +126,10 @@ function ElementDetail({ element, startEditing, fromSearch }) {
                     ? (statusPending ? 'Desactivando…' : 'Desactivar')
                     : (statusPending ? 'Reactivando…' : 'Reactivar')}
                 </button>
+                <Link to={`/relationships?rootId=${element.id}`} className={common.button}>
+                  <Icon name="relationships" size={16} />
+                  Explorar en mapa
+                </Link>
               </div>
             )}
           </div>

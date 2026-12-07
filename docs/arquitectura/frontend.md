@@ -2,7 +2,7 @@
 
 Interfaz web de MapaTI (`frontend/`). Consume la API REST del backend. No accede a Neo4j, no conoce credenciales y no guarda estado propio fuera del navegador.
 
-**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación) y la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja). El módulo **Relaciones** de la navegación (vista global de la infraestructura, con explorador gráfico) sigue pendiente, igual que Análisis de impacto, Incidentes y Técnicos: aparecen como «En desarrollo» y muestran una página informativa, sin datos ni acciones.
+**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación), la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja) y el módulo **Relaciones**: el **explorador gráfico** de la infraestructura (Infrastructure Graph Explorer V1, solo consulta, expansión progresiva desde un elemento raíz; detalle en `graph-explorer.md`). Análisis de impacto, Incidentes y Técnicos siguen pendientes: aparecen como «En desarrollo» y muestran una página informativa, sin datos ni acciones.
 
 ## Tecnologías
 
@@ -13,9 +13,10 @@ Interfaz web de MapaTI (`frontend/`). Consume la API REST del backend. No accede
 | Vite + `@vitejs/plugin-react` | 8.4.1 / 6.3.1 | Decisión documentada. Incluye CSS Modules y variables `VITE_*` sin dependencias adicionales. |
 | React Router (`react-router`) | 8.5.3 | Rutas reales con URL compartible (`/elements?kind=server&page=2`), botón atrás y enlaces al detalle. Se usa como router de datos (`createBrowserRouter` + `RouterProvider`), necesario para `useBlocker` (protección de cambios sin guardar). |
 | TanStack Query (`@tanstack/react-query`) | 5.108.6 | Estado remoto: caché por clave de consulta, cancelación de peticiones obsoletas, conservación de la página anterior al paginar, reintento controlado, actualización periódica del estado de salud y mutaciones con invalidación de caché. Evita reimplementar todo eso a mano. |
+| Cytoscape.js (`cytoscape`) | 3.35.0 (exacta) | Explorador gráfico de `/relationships`: modelo de grafo, canvas, eventos, zoom y distribución `breadthfirst`. MIT, sin dependencias propias. Se usa directamente desde React (sin wrapper) y solo en `features/graph/GraphCanvas.jsx`; la ruta se carga bajo demanda. Justificación en `graph-explorer.md`. |
 | Vitest + Testing Library + jsdom | 5.1.2 / 16.3.3 / 31.0.1 | Pruebas (solo desarrollo). Vitest reutiliza la configuración de Vite. |
 
-Sin otras dependencias de ejecución; ni la gestión de elementos ni la de relaciones añadieron ninguna. No se usa gestor de estado global (Redux, Zustand): el estado remoto vive en TanStack Query, el estado de los filtros en la URL y el de los formularios en cada formulario. Tampoco hay biblioteca de formularios, de diálogos, de iconos (SVG propios en línea), de componentes, de CSS ni de visualización de grafos. `npm audit`: 0 vulnerabilidades.
+Sin otras dependencias de ejecución; ni la gestión de elementos ni la de relaciones añadieron ninguna. No se usa gestor de estado global (Redux, Zustand): el estado remoto vive en TanStack Query, el estado de los filtros en la URL y el de los formularios en cada formulario. Tampoco hay biblioteca de formularios, de diálogos, de iconos (SVG propios en línea), de componentes ni de CSS. La única biblioteca de grafos es Cytoscape.js, sin extensiones. `npm audit`: 0 vulnerabilidades.
 
 No hay linter configurado (tampoco en el backend). Queda como decisión pendiente.
 
@@ -43,6 +44,8 @@ frontend/
     │   │                     # ElementForm, elementForm, listParams, useElements, useElementStatusAction
     │   ├── relationships/    # ElementRelationships (área del detalle), ElementPicker, relationshipTypes,
     │   │                     # useRelationships, useRelationshipManager
+    │   ├── graph/            # explorador gráfico: graphModel (puro), neighborhood, useGraphExplorer,
+    │   │                     # GraphCanvas (Cytoscape), GraphExplorer, RootPicker, GraphExplorerPage
     │   └── modules/          # ModulePlaceholderPage, NotFoundPage
     ├── hooks/                # useUnsavedChangesGuard
     ├── services/api/         # client, config, contracts, elements, relationships, health, ApiClientContext
@@ -61,7 +64,8 @@ Cada funcionalidad vive en `features/<nombre>/`, con sus componentes, hooks y es
 | `/elements` | Inventario de elementos, con acciones por fila | `GET /api/elements`; `POST /api/elements/:id/deactivate` \| `reactivate` |
 | `/elements/new` | Registro de un elemento | `POST /api/elements` |
 | `/elements/:id` | Detalle de un elemento con modo edición, ciclo de vida y área «Relaciones» | `GET /api/elements/:id`, `PATCH /api/elements/:id`, `POST /api/elements/:id/deactivate` \| `reactivate`; `GET`, `POST` y `DELETE` de `/api/elements/:id/dependencies` y `/connections`; `GET /api/elements` (selector) |
-| `/relationships`, `/impact`, `/incidents`, `/technicians` | Página «En desarrollo» (en `/relationships`, la vista global pendiente) | ninguna |
+| `/relationships` | Explorador gráfico (carga diferida). Sin `rootId`: selector del elemento raíz; con `?rootId=<uuid>`: mapa desde ese elemento | `GET /api/elements` (selector), `GET /api/elements/:id`, `GET /api/elements/:id/dependencies` y `/connections` |
+| `/impact`, `/incidents`, `/technicians` | Página «En desarrollo» | ninguna |
 | `*` | Página no encontrada | ninguna |
 
 La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/health/neo4j` (cada 30 s) para el indicador de conexión. Usa la misma caché que el panel.
@@ -225,7 +229,7 @@ No se ha modificado el backend: no había bloqueo de integración.
 
 ## Estado remoto
 
-TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]` y `['relationships', 'connections', id]`. La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
+TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]`, `['relationships', 'connections', id]` y `['graph', 'neighborhood', id]` (explorador gráfico; dura lo que la sesión del explorador, ver `graph-explorer.md`). La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
 
 ### Consultas
 
@@ -391,7 +395,7 @@ No existe eliminación física (modelo 6.14): la baja es la desactivación.
 - **Escrituras:** pasan por el cliente central con el tiempo máximo de escritura (60 s) y nunca se reintentan automáticamente; una escritura sin respuesta se trata como en «Reconciliación de escrituras ambiguas».
 - **Modo edición:** mientras se edita el elemento, las relaciones se ven pero no se pueden crear ni eliminar («Guarda o cancela los cambios del elemento para gestionar sus relaciones.»).
 - **Elemento inactivo:** no se ofrecen altas (el backend las rechazaría); las bajas sí, como limpieza (modelo 6.15). Desactivar un elemento no elimina sus relaciones: siguen visibles.
-- No hay grafo interactivo ni biblioteca de grafos: la visualización global y el análisis visual de impacto son etapas posteriores.
+- El área del detalle no dibuja un grafo: la vista gráfica es el explorador de `/relationships` (enlace «Explorar en mapa»; ver `graph-explorer.md`), que es solo de consulta. El análisis visual de impacto sigue pendiente.
 
 ## Variables de entorno
 
@@ -448,7 +452,7 @@ npm test               # vitest run
 npm run test:watch
 ```
 
-11 archivos y 211 pruebas, con `fetch` simulado y sin red:
+16 archivos y 281 pruebas, con `fetch` simulado y sin red:
 
 | Archivo | Cubre |
 |---|---|
@@ -461,6 +465,7 @@ npm run test:watch
 | `services/api/relationships.test.js` | Endpoints de relaciones: rutas, métodos, cuerpos (`requiredId`, `elementId`), `DELETE` sin cuerpo y 204, validación de forma, 404 y 409 con su mensaje, escritura ambigua sin reintento; cuerpos aceptados por la validación real del backend. |
 | `features/relationships/Relationships.test.jsx` | Dependencias: listado con dirección, dependientes aparte, vacío, alta, baja, autorrelación, duplicado, ciclo, inexistente, inactivo, 503, ambiguo al crear y al eliminar, 404 al eliminar, caché de los dos extremos. Conexiones: listado desde ambos extremos, vacío, alta, baja con elemento inactivo, duplicado, autorrelación, elemento inactivo, relaciones visibles tras desactivar, ambiguo. Selector: parámetros, solo activos, exclusión del actual, carga, sin resultados, error, accesibilidad. Integración: navegación con contexto, modo edición, carga y error de listados, envíos duplicados, 500. Foco tras eliminar: encabezados con `tabIndex=-1`, cancelar, última fila, fila con otras restantes, 404 y fallo; baja ambigua con la relación ausente o presente tras la relectura, espera a la relectura y usuario que mueve el foco (resultado no confirmado y sin reintento). |
 | `features/elements/ElementsPage.test.jsx` | Esqueletos, tabla y opcionales; filtros, búsqueda con espera, orden, paginación y tamaño de página; vacío, sin coincidencias, página fuera de rango; error de red con reintento, 400 y 500; detalle, 404 y 400, volver conservando filtros. |
+| `features/graph/graphModel.test.js`, `useGraphExplorer.test.jsx`, `GraphExplorer.test.jsx`, `GraphLifecycle.test.jsx`, `GraphSynthetic.test.jsx` | Explorador gráfico: transformación, dirección, dedupe, selector de raíz, `rootId`, expansión, concurrencia y restablecimiento, caché y su alcance, errores, interfaz, accesibilidad, ciclo de vida de Cytoscape (también en StrictMode) y grafos sintéticos de 25 a 200 elementos. Cytoscape real en modo headless (`vi.mock` solo en pruebas). Detalle en `graph-explorer.md`. |
 | `app/App.test.jsx` | Navegación, enlace activo, páginas «En desarrollo» sin llamadas a su API, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; política de reintentos. |
 | `components/common/components.test.jsx` | Paginación, estados de error y vacío, avisos (`Notice`), insignias, formato de fechas y duraciones; `Dialog` y `ConfirmDialog`: foco inicial, Tab y Mayús+Tab circulares, Escape, operación en curso, restauración del foco y destino alternativo. |
 
@@ -473,10 +478,11 @@ npm run test:watch
 - Relaciones: los ciclos solo los detecta el backend; la interfaz no anticipa cuáles se rechazarán. La lista de un elemento puede quedar desactualizada si otro usuario cambia sus relaciones (se corrige al recargar o tras un 404/409). Los listados no se paginan (decisión del backend).
 - Las dependencias entrantes (`dependents`) son de solo consulta en el detalle del elemento requerido.
 - El comportamiento responsivo se ha revisado en CSS, no con pruebas automatizadas: jsdom no aplica media queries.
-- La vista global de Relaciones (explorador gráfico), Análisis de impacto, Incidentes y Técnicos no tienen interfaz todavía.
+- Análisis de impacto, Incidentes y Técnicos no tienen interfaz todavía.
+- Explorador gráfico: solo consulta. No es una fotografía simultánea de la infraestructura (consultas por elemento, actualización manual) y no tiene límite visual. Limitaciones completas en `graph-explorer.md`.
 - Sin autenticación (no hay especificación).
 - El panel no muestra conteos ni métricas: el backend no expone agregados, y no se calculan a partir de listados.
 - La búsqueda distingue acentos (comportamiento del backend: «avila» no encuentra «Ávila»).
-- Sin visualización gráfica de la infraestructura (pendiente de una decisión arquitectónica sobre la biblioteca) ni linter.
+- Sin linter.
 - La URL de la API queda fijada al construir.
-- Las pruebas usan jsdom; no hay pruebas de extremo a extremo en navegador.
+- Las pruebas usan jsdom; no hay pruebas de extremo a extremo en navegador. El lienzo del explorador se comprobó a mano en un navegador con una API simulada, no con pruebas automatizadas.
