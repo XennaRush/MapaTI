@@ -12,6 +12,8 @@ export const elementKeys = Object.freeze({
 
 /** Prefijo de las claves de relaciones (relationshipKeys.all; aquí para no crear un import circular). */
 const RELATIONSHIPS_KEY = ['relationships'];
+/** Prefijo de las claves de incidentes (incidentKeys.all): muestran el nombre, el tipo y el estado de su elemento. */
+const INCIDENTS_KEY = ['incidents'];
 
 /**
  * GET /api/elements. Mientras llega una página nueva se conserva la anterior
@@ -59,8 +61,9 @@ function refreshAfterUncertainError(queryClient, error, id) {
 function storeElement(queryClient, element) {
   queryClient.setQueryData(elementKeys.detail(element.id), element);
   queryClient.invalidateQueries({ queryKey: elementKeys.lists });
-  // Los listados de relaciones de otros elementos muestran su nombre, tipo y estado.
+  // Los listados de relaciones de otros elementos y los incidentes muestran su nombre, tipo y estado.
   queryClient.invalidateQueries({ queryKey: RELATIONSHIPS_KEY });
+  queryClient.invalidateQueries({ queryKey: INCIDENTS_KEY });
 }
 
 /** POST /api/elements. */

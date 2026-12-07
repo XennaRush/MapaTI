@@ -1,0 +1,18 @@
+/* Carga de una sección diferida: misma estructura que una página (encabezado y tarjeta) para no saltar al aparecer. */
+.loading {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.loadingText {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.loadingCard {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-5);
+}

@@ -5,35 +5,59 @@ import { ElementDetailPage } from '../features/elements/ElementDetailPage.jsx';
 import { ElementsPage } from '../features/elements/ElementsPage.jsx';
 import { ImpactAnalysisPage } from '../features/impact/ImpactAnalysisPage.jsx';
 import { ModulePlaceholderPage, NotFoundPage } from '../features/modules/ModulePlaceholderPage.jsx';
+import { RouteErrorPage, RouteLoading } from '../features/modules/RouteStates.jsx';
+
+/*
+ * Módulos de carga diferida. Cada función hace un import() dinámico: Vite
+ * genera un fragmento aparte que solo se descarga al abrir la ruta.
+ * - Explorador gráfico: Cytoscape.js (GraphExplorerPage-*.js).
+ * - Incidentes: un único fragmento para sus tres rutas (IncidentsRoutes-*.js);
+ *   tras la primera descarga, moverse entre ellas no descarga nada más.
+ */
+const loadGraphExplorer = () => import('../features/graph/GraphExplorerPage.jsx');
+const loadIncidents = () => import('../features/incidents/IncidentsRoutes.js');
+
+/**
+ * Ruta de carga diferida: `lazy` del router de datos con el componente
+ * exportado `name` del módulo. Mientras se descarga en la primera carga de la
+ * página se muestra RouteLoading dentro del layout; si la descarga falla (o
+ * la página lanza un error), RouteErrorPage, también dentro del layout.
+ */
+function lazyRoute(path, load, name) {
+  return {
+    path,
+    lazy: async () => ({ Component: (await load())[name] }),
+    hydrateFallbackElement: <RouteLoading />,
+    errorElement: <RouteErrorPage />,
+  };
+}
 
 /**
  * Rutas de la aplicación como objetos de ruta. Se montan con un router de
  * datos (createBrowserRouter en main.jsx, createMemoryRouter en las pruebas),
- * necesario para bloquear la navegación con cambios sin guardar (useBlocker).
+ * necesario para bloquear la navegación con cambios sin guardar (useBlocker)
+ * y para la carga diferida (`lazy`).
  *
- * El explorador gráfico (/relationships) se carga bajo demanda (`lazy`):
- * Cytoscape.js solo se descarga al abrirlo y no pesa en el resto de la aplicación.
- * El análisis de impacto (/impact) no usa Cytoscape: se carga con la aplicación.
+ * El explorador gráfico (/relationships) y los incidentes (/incidents…) se
+ * cargan bajo demanda: el Panel, Elementos y el análisis de impacto no
+ * descargan su código. El análisis de impacto (/impact) es ligero y se carga
+ * con la aplicación.
  */
 export const appRoutes = [
   {
     element: <AppLayout />,
-    // Mientras se descarga una ruta diferida (el explorador) en la primera carga de la página.
+    // Respaldo si una ruta diferida no define el suyo (todas lo definen: RouteLoading).
     hydrateFallbackElement: <p className="visually-hidden" role="status">Cargando…</p>,
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'elements', element: <ElementsPage /> },
       { path: 'elements/new', element: <ElementCreatePage /> },
       { path: 'elements/:id', element: <ElementDetailPage /> },
-      {
-        path: 'relationships',
-        lazy: async () => {
-          const { GraphExplorerPage } = await import('../features/graph/GraphExplorerPage.jsx');
-          return { Component: GraphExplorerPage };
-        },
-      },
+      lazyRoute('relationships', loadGraphExplorer, 'GraphExplorerPage'),
       { path: 'impact', element: <ImpactAnalysisPage /> },
-      { path: 'incidents', element: <ModulePlaceholderPage moduleKey="incidents" /> },
+      lazyRoute('incidents', loadIncidents, 'IncidentsPage'),
+      lazyRoute('incidents/new', loadIncidents, 'IncidentCreatePage'),
+      lazyRoute('incidents/:id', loadIncidents, 'IncidentDetailPage'),
       { path: 'technicians', element: <ModulePlaceholderPage moduleKey="technicians" /> },
       { path: '*', element: <NotFoundPage /> },
     ],

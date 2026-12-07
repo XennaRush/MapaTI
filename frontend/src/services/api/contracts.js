@@ -64,3 +64,50 @@ export const SEARCH_MAX_LENGTH = 100;
  * @property {string} sortBy
  * @property {'asc'|'desc'} sortOrder
  */
+
+/*
+ * Incident (backend/src/validation/incident.validation.js, api-incidentes.md).
+ * contracts.test.js los compara con las constantes del backend.
+ */
+
+/** Gravedad (modelo 3.2), de menor a mayor. */
+export const INCIDENT_SEVERITIES = Object.freeze(['low', 'medium', 'high', 'critical']);
+
+/** Estado, en el orden del ciclo de vida (6.10): open → in_progress → resolved → closed. */
+export const INCIDENT_STATUSES = Object.freeze(['open', 'in_progress', 'resolved', 'closed']);
+
+/** Propiedades editables con PATCH (6.12). El elemento, el estado, las fechas y el técnico, no. */
+export const INCIDENT_EDITABLE_FIELDS = Object.freeze(['title', 'description', 'severity']);
+
+/** Campos de orden de GET /api/incidents y su sentido predeterminado en el backend. */
+export const INCIDENT_SORT_DEFAULT_ORDER = Object.freeze({
+  reportedAt: 'desc',
+  updatedAt: 'desc',
+  title: 'asc',
+  severity: 'desc',
+  status: 'asc',
+});
+export const INCIDENT_SORT_FIELDS = Object.freeze(Object.keys(INCIDENT_SORT_DEFAULT_ORDER));
+
+/** Predeterminados y límites del listado de incidentes. */
+export const INCIDENT_LIST_DEFAULTS = Object.freeze({ page: 1, limit: 20, sortBy: 'reportedAt' });
+export const INCIDENT_LIST_MAX_LIMIT = 100;
+export const INCIDENT_SEARCH_MAX_LENGTH = 100;
+
+/** Límites del listado de técnicos (backend/src/validation/technician.validation.js). */
+export const TECHNICIAN_LIST_MAX_LIMIT = 100;
+export const TECHNICIAN_SEARCH_MAX_LENGTH = 100;
+
+/**
+ * @typedef {object} Incident Representación de la API (api-incidentes.md).
+ * @property {string} id
+ * @property {string} title
+ * @property {string} [description] Se omite si no existe.
+ * @property {'low'|'medium'|'high'|'critical'} severity
+ * @property {'open'|'in_progress'|'resolved'|'closed'} status
+ * @property {string} reportedAt ISO 8601.
+ * @property {string} updatedAt ISO 8601.
+ * @property {string|null} resolvedAt null hasta que se resuelve; se conserva al cerrar.
+ * @property {{ id: string, name: string, kind: string, status: string } | null} element Elemento de OCCURRED_ON.
+ * @property {{ id: string, name: string, active: boolean } | null} technician Técnico de ASSIGNED_TO (sin email).
+ */

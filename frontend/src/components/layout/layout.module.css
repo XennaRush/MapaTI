@@ -233,3 +233,46 @@
     display: none;
   }
 }
+
+/* ---------- Navegación hacia una sección diferida: barra fina bajo la barra superior.
+   Aparece con retraso para no parpadear cuando el fragmento llega enseguida. */
+.navProgress {
+  position: sticky;
+  top: var(--topbar-height);
+  z-index: 4;
+  height: 0;
+}
+
+.navProgressBar {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 40%;
+  height: 3px;
+  background: var(--color-accent);
+  opacity: 0;
+  animation:
+    nav-progress-in 0s linear 150ms forwards,
+    nav-progress-slide 1.2s ease-in-out 150ms infinite;
+}
+
+@keyframes nav-progress-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes nav-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navProgressBar {
+    width: 100%;
+    animation: nav-progress-in 0s linear 150ms forwards;
+  }
+}

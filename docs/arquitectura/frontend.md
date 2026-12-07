@@ -2,7 +2,7 @@
 
 Interfaz web de MapaTI (`frontend/`). Consume la API REST del backend. No accede a Neo4j, no conoce credenciales y no guarda estado propio fuera del navegador.
 
-**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación), la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja) el módulo **Relaciones**: el **explorador gráfico** de la infraestructura (Infrastructure Graph Explorer V1, solo consulta, expansión progresiva desde un elemento raíz; detalle en `graph-explorer.md`) y el **Análisis de impacto** (pantalla `/impact` y resaltado sobre el mapa; detalle en `impact-analysis-ui.md`). Incidentes y Técnicos siguen pendientes: aparecen como «En desarrollo» y muestran una página informativa, sin datos ni acciones.
+**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación), la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja) el módulo **Relaciones**: el **explorador gráfico** de la infraestructura (Infrastructure Graph Explorer V1, solo consulta, expansión progresiva desde un elemento raíz; detalle en `graph-explorer.md`) el **Análisis de impacto** (pantalla `/impact` y resaltado sobre el mapa; detalle en `impact-analysis-ui.md`) y la **gestión de incidentes** (inventario, registro, detalle, edición, ciclo de vida, eliminación y asignación de técnicos existentes; detalle en `incidents-ui.md`). Técnicos sigue pendiente como módulo de administración: aparece como «En desarrollo» y muestra una página informativa, sin datos ni acciones; los técnicos existentes se asignan desde el detalle de cada incidente.
 
 ## Tecnologías
 
@@ -49,9 +49,13 @@ frontend/
     │   │                     # GraphCanvas (Cytoscape), GraphExplorer, RootPicker, GraphImpactPanel, GraphExplorerPage
     │   ├── impact/           # análisis de impacto: impactModel (puro), useImpactAnalysis, ImpactResults,
     │   │                     # ImpactAnalysisPage
-    │   └── modules/          # ModulePlaceholderPage, NotFoundPage
+    │   ├── incidents/        # incidentes (carga diferida, entrada IncidentsRoutes.js): incidentModel (puro), useIncidents, IncidentsPage, IncidentsFilters,
+    │   │                     # IncidentsTable, IncidentCreatePage, IncidentDetailPage, IncidentForm,
+    │   │                     # IncidentBadges, IncidentTechnician (asignación y selector de técnicos)
+    │   └── modules/          # ModulePlaceholderPage, NotFoundPage, RouteStates (carga y error de rutas diferidas)
     ├── hooks/                # useUnsavedChangesGuard
-    ├── services/api/         # client, config, contracts, elements, relationships, impact, health, ApiClientContext
+    ├── services/api/         # client, config, contracts, elements, relationships, impact, incidents, technicians,
+    │                         # health, ApiClientContext
     ├── utils/                # format.js (etiquetas en español, fechas, números, duraciones), uuid.js
     ├── styles/               # tokens.css (variables de diseño), global.css
     └── test/                 # setup y utilidades SOLO de pruebas
@@ -69,7 +73,10 @@ Cada funcionalidad vive en `features/<nombre>/`, con sus componentes, hooks y es
 | `/elements/:id` | Detalle de un elemento con modo edición, ciclo de vida y área «Relaciones» | `GET /api/elements/:id`, `PATCH /api/elements/:id`, `POST /api/elements/:id/deactivate` \| `reactivate`; `GET`, `POST` y `DELETE` de `/api/elements/:id/dependencies` y `/connections`; `GET /api/elements` (selector) |
 | `/relationships` | Explorador gráfico (carga diferida). Sin `rootId`: selector del elemento raíz; con `?rootId=<uuid>`: mapa desde ese elemento; con `&impactId=<uuid>`: análisis de impacto resaltado sobre el mapa | `GET /api/elements` (selector), `GET /api/elements/:id`, `GET /api/elements/:id/dependencies` y `/connections`; `GET /api/elements/:id/impact` |
 | `/impact` | Análisis de impacto. Sin `elementId`: selector del elemento que falla; con `?elementId=<uuid>`: datos del elemento y análisis bajo demanda | `GET /api/elements` (selector), `GET /api/elements/:id`, `GET /api/elements/:id/impact` |
-| `/incidents`, `/technicians` | Página «En desarrollo» | ninguna |
+| `/incidents` | (Carga diferida, como `/incidents/new` y `/incidents/:id`.) Inventario de incidentes con búsqueda por título, filtros (estado, gravedad, elemento), orden y paginación en la URL | `GET /api/incidents`; `GET /api/elements/:id` (filtro por elemento) |
+| `/incidents/new` | Registro de un incidente; `?elementId=<uuid>` preselecciona el elemento afectado | `GET /api/elements` (selector), `GET /api/elements/:id`, `POST /api/incidents` |
+| `/incidents/:id` | Detalle: edición, ciclo de vida, eliminación (solo abiertos), técnico asignado y accesos al elemento, al análisis de impacto y al mapa | `GET`, `PATCH`, `DELETE /api/incidents/:id`; `POST /api/incidents/:id/start` \| `resolve` \| `close`; `PUT` y `DELETE /api/incidents/:id/technician`; `GET /api/technicians` (selector) |
+| `/technicians` | Página «En desarrollo» | ninguna |
 | `*` | Página no encontrada | ninguna |
 
 La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/health/neo4j` (cada 30 s) para el indicador de conexión. Usa la misma caché que el panel.
@@ -102,7 +109,7 @@ La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/h
 
 ## Contratos consumidos
 
-El backend es la autoridad. `src/services/api/contracts.js` reproduce los catálogos y límites de `backend/src/validation/element.validation.js`, y `contracts.test.js` los compara con las constantes del backend: si el backend cambia, la prueba falla. Referencias completas: `api-elementos.md` y, para los módulos pendientes, `api-relaciones.md`, `api-incidentes.md`, `api-tecnicos.md` y `api-impacto.md`.
+El backend es la autoridad. `src/services/api/contracts.js` reproduce los catálogos y límites de `backend/src/validation/element.validation.js`, y `contracts.test.js` los compara con las constantes del backend: si el backend cambia, la prueba falla. Los catálogos y límites de incidentes y técnicos (`INCIDENT_*`, `TECHNICIAN_*`) se comparan igual en `services/api/incidents.test.js`. Referencias completas: `api-elementos.md`, `api-relaciones.md`, `api-incidentes.md`, `api-tecnicos.md` y `api-impacto.md`.
 
 ### `GET /api/health`
 
@@ -233,7 +240,7 @@ No se ha modificado el backend: no había bloqueo de integración.
 
 ## Estado remoto
 
-TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]`, `['relationships', 'connections', id]`, `['graph', 'neighborhood', id]` (explorador gráfico; dura lo que la sesión del explorador, ver `graph-explorer.md`) e `['impact', id]` (análisis de impacto: bajo demanda, sin reintentos, separado de las demás; ver `impact-analysis-ui.md`). La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
+TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]`, `['relationships', 'connections', id]`, `['graph', 'neighborhood', id]` (explorador gráfico; dura lo que la sesión del explorador, ver `graph-explorer.md`) `['impact', id]` (análisis de impacto: bajo demanda, sin reintentos, separado de las demás; ver `impact-analysis-ui.md`), `['incidents', 'list', params]`, `['incidents', 'detail', id]` y `['technicians', 'options', params]` (incidentes y selector de técnicos activos; ver `incidents-ui.md`). Las escrituras de elementos invalidan también `['incidents']`, porque cada incidente muestra el nombre, el tipo y el estado de su elemento. La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
 
 ### Consultas
 
@@ -438,6 +445,31 @@ npm run preview        # sirve dist/ en http://localhost:5173
 
 `VITE_API_BASE_URL` se fija **al construir**: para otro backend hay que volver a construir.
 
+### Carga diferida
+
+Dos secciones se cargan bajo demanda con `lazy` del router de datos (`lazyRoute` en `routes.jsx`):
+- el explorador gráfico (`/relationships`, por Cytoscape);
+- los incidentes (`/incidents`, `/incidents/new` y `/incidents/:id`, un único fragmento).
+
+El Panel, Elementos y Análisis de impacto van en el fragmento inicial y no descargan ninguna de las dos.
+
+- **Abrir por URL:** `RouteLoading` aparece dentro del layout mientras llega el fragmento. Es un esqueleto con la forma de una página y el aviso «Cargando la sección…».
+- **Navegar dentro de la aplicación:** se conserva la página actual, con una barra de progreso bajo la barra superior (tras 150 ms), un aviso accesible y `aria-busy` en `<main>`.
+- **Si la descarga falla:** `RouteErrorPage` aparece dentro del layout, sin el texto interno del error, con «Reintentar» (recarga la página).
+- **Proveedores:** no se duplican. Los fragmentos diferidos usan el mismo `QueryClient`, cliente HTTP y router.
+- **Cambios sin guardar:** el bloqueo (`useBlocker`) actúa antes de descargar la ruta de destino.
+
+Build de producción:
+
+| Fragmento | Tamaño | Gzip | Se descarga |
+|---|---|---|---|
+| `index-*.js` | 449,33 kB | 137,28 kB | Siempre (493,11 kB / 147,79 kB antes de diferir Incidentes) |
+| `index-*.css` | 29,66 kB | 6,08 kB | Siempre |
+| `IncidentsRoutes-*.js` + `.css` | 46,34 kB + 5,14 kB | 13,05 kB + 1,36 kB | Al abrir Incidentes |
+| `GraphExplorerPage-*.js` + `.css` | 474,95 kB + 6,29 kB | 150,04 kB + 1,65 kB | Al abrir el mapa |
+
+Sin `manualChunks` ni dependencias añadidas, y sin advertencias del build. Detalle en `incidents-ui.md` («Carga diferida y rendimiento») y `graph-explorer.md`.
+
 `dist/` es estático. Para servirlo en producción hace falta un servidor que devuelva `index.html` en cualquier ruta (enrutado del lado del cliente).
 
 ## Despliegue: consideraciones operativas
@@ -456,7 +488,7 @@ npm test               # vitest run
 npm run test:watch
 ```
 
-20 archivos y 357 pruebas, con `fetch` simulado y sin red:
+27 archivos y 458 pruebas, con `fetch` simulado y sin red:
 
 | Archivo | Cubre |
 |---|---|
@@ -471,19 +503,22 @@ npm run test:watch
 | `features/elements/ElementsPage.test.jsx` | Esqueletos, tabla y opcionales; filtros, búsqueda con espera, orden, paginación y tamaño de página; vacío, sin coincidencias, página fuera de rango; error de red con reintento, 400 y 500; detalle, 404 y 400, volver conservando filtros. |
 | `features/graph/graphModel.test.js`, `useGraphExplorer.test.jsx`, `GraphExplorer.test.jsx`, `GraphLifecycle.test.jsx`, `GraphSynthetic.test.jsx` | Explorador gráfico: transformación, dirección, dedupe, selector de raíz, `rootId`, expansión, concurrencia y restablecimiento, caché y su alcance, errores, interfaz, accesibilidad, ciclo de vida de Cytoscape (también en StrictMode) y grafos sintéticos de 25 a 200 elementos. Cytoscape real en modo headless (`vi.mock` solo en pruebas). Detalle en `graph-explorer.md`. |
 | `services/api/impact.test.js`, `features/impact/impactModel.test.js`, `ImpactAnalysisPage.test.jsx`, `features/graph/GraphImpact.test.jsx` | Análisis de impacto: contrato y su validación (respuestas construidas con el backend real), errores, cancelación; modelo puro; pantalla `/impact` (selector, URL, ejecución, resultados, truncado, inactivo, reanálisis, errores, caché, StrictMode, teclado, navegación, detalle del elemento); overlay en el mapa, URL `rootId`/`impactId`, afectados fuera del mapa, limpiar, respuestas antiguas y ciclo de vida. Detalle en `impact-analysis-ui.md`. |
-| `app/App.test.jsx` | Navegación, enlace activo, páginas «En desarrollo» sin llamadas a su API, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; política de reintentos. |
+| `services/api/incidents.test.js`, `features/incidents/incidentModel.test.js`, `IncidentsPage.test.jsx`, `IncidentDetail.test.jsx` | Incidentes: contratos frente al backend, las 10 operaciones y el listado de técnicos (email descartado), errores 400/404/409/413/503/500, ambigüedad, cancelación; modelo puro con cuerpos y parámetros aceptados por la validación real; inventario, registro, detalle, edición, ciclo de vida, eliminación, asignación, integración con elementos, impacto y mapa, StrictMode y teclado. Backend simulado con la validación real (`test/incidentsBackend.js`). Detalle en `incidents-ui.md`. |
+| `app/IncidentsLazy.test.jsx`, `app/LazyRouteStates.test.jsx`, `app/LazyRouteError.test.jsx` | Carga diferida de Incidentes y estados de las rutas diferidas: qué secciones no lo cargan, carga única para sus tres rutas, rutas por URL, proveedores únicos, estado de carga, error de descarga y cambios sin guardar. Detalle en `incidents-ui.md`. |
+| `app/App.test.jsx` | Navegación, enlace activo, página «En desarrollo» de Técnicos sin llamadas a su API, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; política de reintentos. |
 | `components/common/components.test.jsx` | Paginación, estados de error y vacío, avisos (`Notice`), insignias, formato de fechas y duraciones; `Dialog` y `ConfirmDialog`: foco inicial, Tab y Mayús+Tab circulares, Escape, operación en curso, restauración del foco y destino alternativo. |
 
 ## Limitaciones conocidas
 
-- Las escrituras de la interfaz (elementos y relaciones) no se han ejecutado contra AuraDB (restricción de estas fases): se validan con pruebas de contrato contra la validación real del backend y con un backend simulado en las pruebas, que reproduce sus reglas documentadas.
+- Las escrituras de la interfaz (elementos, relaciones e incidentes) no se han ejecutado contra AuraDB (restricción de estas fases): se validan con pruebas de contrato contra la validación real del backend y con un backend simulado en las pruebas, que reproduce sus reglas documentadas.
 - Edición concurrente: última escritura gana (el backend no tiene control optimista). El formulario no detecta que otro usuario haya cambiado el elemento mientras se edita.
 - Escrituras ambiguas: la interfaz no puede confirmar su resultado. La relectura puede adelantarse a una escritura aún en curso, y en el alta repetir puede crear un duplicado.
-- Las advertencias de desactivar y reactivar se muestran como texto. No enlazan con incidentes (sin interfaz) ni con el área de relaciones.
+- Las advertencias de desactivar y reactivar se muestran como texto. No enlazan con los incidentes del elemento ni con el área de relaciones.
 - Relaciones: los ciclos solo los detecta el backend; la interfaz no anticipa cuáles se rechazarán. La lista de un elemento puede quedar desactualizada si otro usuario cambia sus relaciones (se corrige al recargar o tras un 404/409). Los listados no se paginan (decisión del backend).
 - Las dependencias entrantes (`dependents`) son de solo consulta en el detalle del elemento requerido.
 - El comportamiento responsivo se ha revisado en CSS, no con pruebas automatizadas: jsdom no aplica media queries.
-- Incidentes y Técnicos no tienen interfaz todavía.
+- Técnicos no tiene interfaz de administración todavía: los técnicos existentes solo se pueden asignar desde el detalle de un incidente.
+- Incidentes: sin historial de transiciones (el backend no lo guarda), escrituras no ejecutadas contra AuraDB en esta fase. Limitaciones completas en `incidents-ui.md`.
 - Análisis de impacto: resultado de una ejecución (no se actualiza solo); el truncamiento no indica cuántos afectados faltan; los afectados fuera del mapa no se dibujan. Limitaciones completas en `impact-analysis-ui.md`.
 - Explorador gráfico: solo consulta. No es una fotografía simultánea de la infraestructura (consultas por elemento, actualización manual) y no tiene límite visual. Limitaciones completas en `graph-explorer.md`.
 - Sin autenticación (no hay especificación).
