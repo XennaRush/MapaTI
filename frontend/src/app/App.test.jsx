@@ -13,11 +13,12 @@ describe('Navegación', () => {
     const nav = screen.getByRole('navigation', { name: 'Navegación principal' });
     const links = within(nav).getAllByRole('link');
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['/', '/elements', '/relationships', '/impact', '/incidents', '/technicians']);
-    expect(within(nav).getAllByText('Pronto')).toHaveLength(2);
+    expect(within(nav).getAllByText('Pronto')).toHaveLength(1);
   });
 
-  it('Panel, Elementos, Relaciones y Análisis de impacto están disponibles', () => {
-    expect(MODULES.filter((m) => m.available).map((m) => m.key)).toEqual(['dashboard', 'elements', 'relationships', 'impact']);
+  it('Panel, Elementos, Relaciones, Análisis de impacto e Incidentes están disponibles; Técnicos sigue pendiente', () => {
+    expect(MODULES.filter((m) => m.available).map((m) => m.key)).toEqual(['dashboard', 'elements', 'relationships', 'impact', 'incidents']);
+    expect(MODULES.filter((m) => !m.available).map((m) => m.key)).toEqual(['technicians']);
   });
 
   it('navega a Elementos y marca el enlace activo', async () => {
@@ -30,7 +31,7 @@ describe('Navegación', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Elementos' })).toBeInTheDocument();
   });
 
-  it.each(['incidents', 'technicians'])('/%s muestra "En desarrollo" sin datos ni llamadas a su API', async (key) => {
+  it.each(['technicians'])('/%s muestra "En desarrollo" sin datos ni llamadas a su API', async (key) => {
     const { fetchMock } = renderApp(`/${key}`);
     expect(screen.getByText('La interfaz de este módulo todavía no está disponible')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
@@ -96,8 +97,8 @@ describe('Panel', () => {
     for (const m of MODULES.filter((x) => x.key !== 'dashboard')) {
       expect(screen.getByText(m.summary)).toBeInTheDocument();
     }
-    expect(screen.getAllByText('En desarrollo')).toHaveLength(2);
-    expect(screen.getAllByText('Disponible')).toHaveLength(3);
+    expect(screen.getAllByText('En desarrollo')).toHaveLength(1);
+    expect(screen.getAllByText('Disponible')).toHaveLength(4);
   });
 });
 

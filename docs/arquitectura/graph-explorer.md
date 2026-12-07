@@ -21,15 +21,15 @@ Es **solo de consulta**: no crea, modifica ni elimina datos. Las relaciones se g
 - Se usa **directamente** con React: `useRef` para el contenedor y para la instancia, `useEffect` para crearla y sincronizarla.
 - **Ciclo de vida:** una instancia por montaje. Al desmontar se llama a `cy.removeAllListeners()` y después a `cy.destroy()`. `destroy()` no vacía el emisor de eventos de Cytoscape: sin el primer paso, los manejadores `tap` seguirían enlazados a la instancia destruida. Con React StrictMode (como en `main.jsx`), el montaje doble de desarrollo crea una primera instancia, la limpia por completo y deja una sola viva.
 - Sin wrapper (`react-cytoscapejs` u otro), sin extensiones de distribución y sin otras bibliotecas de grafos.
-- La ruta se carga bajo demanda (`lazy` del router, con un aviso de carga accesible como `hydrateFallbackElement`). Build de producción:
+- La ruta se carga bajo demanda (`lazy` del router). Al abrirla por URL se muestra `RouteLoading` dentro del layout, y si su fragmento no se puede descargar, `RouteErrorPage` (compartidos con Incidentes; ver `frontend.md`, «Carga diferida»). Build de producción:
 
   | Fragmento | Tamaño | Gzip |
   |---|---|---|
   | `GraphExplorerPage-*.js` (explorador + Cytoscape + panel de impacto) | ~475 kB | ~150 kB |
   | `GraphExplorerPage-*.css` | ~6 kB | ~2 kB |
-  | `index-*.js` (carga inicial, incluye `/impact`) | ~446 kB | ~136 kB |
+  | `index-*.js` (carga inicial, incluye `/impact`; Incidentes va en su propio fragmento diferido) | ~449 kB | ~137 kB |
 
-  El fragmento inicial no contiene Cytoscape: solo lo importa de forma dinámica, e `index.html` no lo precarga. El Panel, Elementos y Análisis de impacto no lo descargan. El build no da advertencias.
+  El fragmento inicial no contiene Cytoscape: solo lo importa de forma dinámica, e `index.html` no lo precarga. El Panel, Elementos, Análisis de impacto e Incidentes no lo descargan. El build no da advertencias.
 - `npm audit`: 0 vulnerabilidades.
 
 ## Arquitectura

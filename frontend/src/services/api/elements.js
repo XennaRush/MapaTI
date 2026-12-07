@@ -9,7 +9,8 @@ import { unexpectedResponse } from './client.js';
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-function isPagination(value) {
+/** Objeto `pagination` común a los listados (elements, incidents, technicians). */
+export function isPagination(value) {
   return isObject(value)
     && ['page', 'limit', 'total', 'totalPages'].every((k) => Number.isSafeInteger(value[k]) && value[k] >= 0)
     && typeof value.hasNextPage === 'boolean'

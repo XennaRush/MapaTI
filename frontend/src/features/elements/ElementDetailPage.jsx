@@ -17,8 +17,8 @@ import styles from './elements.module.css';
 /**
  * Detalle de un elemento (GET /api/elements/:id) con edición (PATCH) y ciclo
  * de vida (deactivate / reactivate) y el área «Relaciones» (dependencias y
- * conexiones). Enlaza con el mapa (/relationships) y con el análisis de
- * impacto (/impact). Los incidentes se incorporarán con su módulo.
+ * conexiones). Enlaza con el mapa (/relationships), con el análisis de
+ * impacto (/impact) y con los incidentes del elemento (/incidents).
  */
 export function ElementDetailPage() {
   const { id } = useParams();
@@ -135,6 +135,10 @@ function ElementDetail({ element, startEditing, fromSearch }) {
                   <Icon name="impact" size={16} />
                   Analizar impacto
                 </Link>
+                <Link to={`/incidents/new?elementId=${element.id}`} className={common.button}>
+                  <Icon name="incidents" size={16} />
+                  Registrar incidente
+                </Link>
               </div>
             )}
           </div>
@@ -170,10 +174,16 @@ function ElementDetail({ element, startEditing, fromSearch }) {
         <ElementRelationships element={element} locked={editing} fromSearch={fromSearch} />
       </div>
 
-      <aside className={`${common.card} ${styles.detailCard}`} aria-label="Próximas secciones">
-        <h2 className={styles.sectionTitle}>Próximamente en esta vista</h2>
+      <aside className={`${common.card} ${styles.detailCard}`} aria-label="Incidentes del elemento">
+        <h2 className={styles.sectionTitle}>Incidentes</h2>
         <ul className={styles.upcoming}>
-          <li><Icon name="incidents" /><span><strong>Incidentes</strong>Incidentes registrados sobre el elemento.</span></li>
+          <li>
+            <Icon name="incidents" />
+            <span>
+              <strong><Link to={`/incidents?elementId=${element.id}`}>Ver los incidentes de este elemento</Link></strong>
+              Incidentes registrados sobre «{element.name}» (relación OCCURRED_ON), con su gravedad, estado y técnico.
+            </span>
+          </li>
         </ul>
       </aside>
       {status.dialog}

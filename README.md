@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado, la gestión de elementos (inventario, registro, edición, desactivación y reactivación), la gestión de sus dependencias y conexiones desde el detalle de cada elemento, un explorador gráfico de la infraestructura (solo consulta) y el análisis de impacto, en su pantalla y resaltado sobre el mapa; Incidentes y Técnicos aún no tienen interfaz.
+> **Estado:** backend en desarrollo. La API REST (Node.js + Express sobre Neo4j AuraDB) ya gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. El análisis de impacto está implementado y validado contra AuraDB. El frontend (React + Vite) ofrece el panel de estado, la gestión de elementos (inventario, registro, edición, desactivación y reactivación), la gestión de sus dependencias y conexiones desde el detalle de cada elemento, un explorador gráfico de la infraestructura (solo consulta), el análisis de impacto, en su pantalla y resaltado sobre el mapa, y la gestión de incidentes con asignación de técnicos existentes; la administración de Técnicos aún no tiene interfaz.
 
 ## Descripción general
 
@@ -52,7 +52,7 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 |---|---|
 | Preparación del repositorio y estructura | Completada |
 | Backend (Express + Neo4j) | En desarrollo (detalle abajo) |
-| Frontend (React + Vite) | En desarrollo: panel, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto (detalle abajo) |
+| Frontend (React + Vite) | En desarrollo: panel, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto, gestión de incidentes (detalle abajo) |
 | Análisis de impacto | Implementado (backend y frontend) |
 
 Implementado en el backend:
@@ -98,9 +98,19 @@ Implementado en el frontend (`frontend/`):
   - sobre el mapa (`/relationships?rootId=…&impactId=…`): el elemento analizado y los afectados cargados se resaltan; los no cargados se listan aparte, sin inventar nodos ni relaciones. «Limpiar análisis» lo retira sin reiniciar el mapa.
 
   Detalles en `docs/arquitectura/impact-analysis-ui.md`.
+- **Gestión de incidentes** (`/incidents`):
+  - inventario con búsqueda por título, filtros por estado, gravedad y elemento, orden y paginación (`GET /api/incidents`), con el elemento afectado y el técnico de cada incidente;
+  - registro sobre un elemento activo o inactivo (`POST /api/incidents`), también desde el detalle del elemento («Registrar incidente»); el elemento (`OCCURRED_ON`) no se puede cambiar después;
+  - detalle con edición de título, descripción y gravedad (solo abiertos o en curso), ciclo de vida `open → in_progress → resolved → closed` sin saltos ni reapertura, y eliminación solo de incidentes abiertos (conserva el elemento y el técnico);
+  - asignación, reasignación (una sola operación) y desasignación de **técnicos existentes y activos** (`ASSIGNED_TO`); un técnico desactivado conserva su asignación;
+  - accesos desde el elemento afectado a su ficha, al análisis de impacto y al mapa (que sigue mostrando solo elementos).
+
+  Las escrituras siguen la misma política de 60 s, sin reintentos y con resultados no confirmados cuando falta la respuesta.
+
+  El módulo se carga **bajo demanda**, como el explorador gráfico: su código (≈ 46 kB) solo se descarga al abrir Incidentes, y el fragmento inicial queda en ≈ 449 kB (≈ 137 kB gzip), frente a ≈ 493 kB. Mientras se descarga, la sección muestra un estado de carga dentro del layout; si falla, un aviso con «Reintentar». La protección de cambios sin guardar se mantiene. Detalles en `docs/arquitectura/incidents-ui.md`.
 - Pruebas automatizadas (`npm test` en `frontend/`).
 
-Pendiente en el frontend: Incidentes y Técnicos. Aparecen en la navegación como «En desarrollo» y no son pantallas funcionales.
+Pendiente en el frontend: la administración de Técnicos (alta, desactivación y reactivación). Aparece en la navegación como «En desarrollo» y no es una pantalla funcional; el selector del detalle de un incidente solo asigna técnicos existentes.
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 
