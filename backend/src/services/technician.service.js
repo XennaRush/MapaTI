@@ -9,14 +9,14 @@ import {
   validateCreateTechnicianInput,
   validateListTechniciansQuery,
   validateTechnicianId,
+  validateUpdateTechnicianInput,
 } from '../validation/technician.validation.js';
 import { buildPagination } from './element.service.js';
 
 /**
- * Administración mínima de Technician (modelo v0.3: 3.3, 6.1, 6.13 y 6.14):
- * registrar, consultar, listar, desactivar y reactivar. No hay eliminación
- * física (6.14). La edición de name, specialty y email (6.12) no se incluye
- * en esta entrega.
+ * Administración de Technician (modelo v0.3: 3.3, 6.1, 6.12, 6.13 y 6.14):
+ * registrar, consultar, listar, editar (name, specialty, email), desactivar y
+ * reactivar. No hay eliminación física (6.14).
  *
  * Escrituras con runWrite (cola global, una transacción executeWrite);
  * lecturas con executeRead fuera de la cola. Dependencias inyectadas.
@@ -76,6 +76,41 @@ export function createTechnicianService({ openSession, writeQueue, repository = 
     return technician;
   }
 
+  /**
+   * Edita name, specialty o email (6.12), tanto en técnicos activos como
+   * inactivos. No cambia active ni sus ASSIGNED_TO. Misma política que la
+   * edición de Element: se acepta aunque los valores coincidan con los
+   * actuales y gana la última escritura (sin control optimista).
+   *
+   * En una sola transacción de la cola: existencia (404), y si el cuerpo trae
+   * un email con valor, que ningún OTRO técnico lo use (409; el propio no
+   * cuenta, así que reenviar su email actual es válido). Eliminar el email
+   * (null) no comprueba nada. La restricción technician_email_unique de Neo4j
+   * sigue siendo la autoridad final: si rechaza la escritura, 409.
+   */
+  async function updateTechnician(rawId, input) {
+    const id = validateTechnicianId(rawId);
+    const changes = validateUpdateTechnicianInput(input);
+    const checksEmail = typeof changes.email === 'string';
+
+    try {
+      return await runWrite(async (tx) => {
+        if (!(await repository.getTechnicianActive(tx, id))) throw new NotFoundError(M.NOT_FOUND);
+        if (checksEmail && (await repository.emailInUse(tx, changes.email, id))) {
+          throw new ConflictError(M.EMAIL_IN_USE);
+        }
+        const technician = await repository.updateTechnician(tx, id, changes);
+        if (!technician) throw new NotFoundError(M.NOT_FOUND);
+        return technician;
+      });
+    } catch (error) {
+      if (checksEmail && error?.code === CONSTRAINT_VIOLATION_CODE) {
+        throw new ConflictError(M.EMAIL_IN_USE);
+      }
+      throw error;
+    }
+  }
+
   /** Conteo y página en la misma transacción de lectura. */
   async function listTechnicians(rawQuery) {
     const { page, limit, skip, sortBy, sortOrder, ...filters } = validateListTechniciansQuery(rawQuery);
@@ -128,6 +163,7 @@ export function createTechnicianService({ openSession, writeQueue, repository = 
     createTechnician,
     getTechnicianById,
     listTechnicians,
+    updateTechnician,
     deactivateTechnician,
     reactivateTechnician,
   });

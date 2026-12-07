@@ -11,23 +11,19 @@ import {
   unassignTechnician,
   updateIncident,
 } from '../../services/api/incidents.js';
-import { listTechnicians } from '../../services/api/technicians.js';
 
 /**
- * Claves de TanStack Query de incidentes y técnicos. Separadas de Elements
+ * Claves de TanStack Query de incidentes. Separadas de Elements
  * (['elements', …]), Relationships (['relationships', …]), las vecindades del
- * mapa (['graph', …]) y el análisis de impacto (['impact', …]).
+ * mapa (['graph', …]), el análisis de impacto (['impact', …]) y los técnicos
+ * (['technicians', …], en features/technicians/useTechnicians.js, compartidas
+ * con el selector de asignación).
  */
 export const incidentKeys = Object.freeze({
   all: ['incidents'],
   lists: ['incidents', 'list'],
   list: (params) => ['incidents', 'list', params],
   detail: (id) => ['incidents', 'detail', id],
-});
-
-export const technicianKeys = Object.freeze({
-  all: ['technicians'],
-  options: (params) => ['technicians', 'options', params],
 });
 
 /** GET /api/incidents. Conserva la página anterior mientras llega la nueva (sin parpadeo). */
@@ -46,17 +42,6 @@ export function useIncident(id) {
   return useQuery({
     queryKey: incidentKeys.detail(id),
     queryFn: ({ signal }) => getIncident(client, id, { signal }),
-  });
-}
-
-/** GET /api/technicians para el selector de asignación (solo activos; sin email). */
-export function useTechnicianOptions(params, { enabled = true } = {}) {
-  const client = useApiClient();
-  return useQuery({
-    queryKey: technicianKeys.options(params),
-    queryFn: ({ signal }) => listTechnicians(client, params, { signal }),
-    placeholderData: keepPreviousData,
-    enabled,
   });
 }
 

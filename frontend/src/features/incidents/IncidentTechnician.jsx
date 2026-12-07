@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router';
 
 import { ConfirmDialog } from '../../components/common/ConfirmDialog.jsx';
 import { Dialog } from '../../components/common/Dialog.jsx';
@@ -7,8 +8,9 @@ import { Notice } from '../../components/common/Notice.jsx';
 import { Badge } from '../../components/common/StatusBadge.jsx';
 import common from '../../components/common/common.module.css';
 import { TECHNICIAN_SEARCH_MAX_LENGTH } from '../../services/api/contracts.js';
+import { technicianKeys, useActiveTechnicianOptions } from '../technicians/useTechnicians.js';
 import { canChangeAssignment, failureResult, incidentStatusLabel } from './incidentModel.js';
-import { technicianKeys, useAssignTechnician, useTechnicianOptions, useUnassignTechnician } from './useIncidents.js';
+import { useAssignTechnician, useUnassignTechnician } from './useIncidents.js';
 import styles from './incidents.module.css';
 
 export const TECHNICIAN_PAGE_SIZE = 10;
@@ -24,6 +26,7 @@ const SEARCH_DEBOUNCE_MS = 300;
  * - Un técnico desactivado sigue apareciendo como asignado (la asignación se
  *   conserva) y se puede desasignar, pero el selector solo ofrece activos.
  * - El detalle del incidente no incluye el email del técnico, ni se muestra.
+ * - El nombre enlaza con la ficha del técnico (/technicians/:id).
  *
  * @param {object} props
  * @param {object} props.incident
@@ -120,7 +123,9 @@ export function IncidentTechnician({ incident, locked, onResult, headingRef }) {
 
       {technician ? (
         <div className={styles.subject}>
-          <span className={styles.subjectName}>{technician.name}</span>
+          <Link to={`/technicians/${technician.id}`} className={styles.subjectName} aria-label={`Ver la ficha del técnico «${technician.name}»`}>
+            {technician.name}
+          </Link>
           <span className={styles.subjectMeta}>
             <Badge tone={technician.active ? 'success' : 'neutral'}>{technician.active ? 'Activo' : 'Inactivo'}</Badge>
             <code className={styles.uuid}>{technician.id}</code>
@@ -173,7 +178,9 @@ export function IncidentTechnician({ incident, locked, onResult, headingRef }) {
 /**
  * Selector de técnicos ACTIVOS (GET /api/technicians?active=true): búsqueda
  * por nombre (no por email), paginado, con nombre, especialidad (si existe) e
- * identificador. Confirmar envía una sola petición PUT.
+ * identificador. Confirmar envía una sola petición PUT. Comparte consulta y
+ * caché con la administración de técnicos (useActiveTechnicianOptions), sin
+ * recibir el email. Nunca crea técnicos.
  */
 function TechnicianPickerDialog({ incident, pending, error, onCancel, onConfirm, fallbackFocusRef }) {
   const current = incident.technician;
@@ -194,7 +201,7 @@ function TechnicianPickerDialog({ incident, pending, error, onCancel, onConfirm,
     return () => clearTimeout(timer);
   }, [text, search]);
 
-  const query = useTechnicianOptions({ page, limit: TECHNICIAN_PAGE_SIZE, active: true, search: search || undefined });
+  const query = useActiveTechnicianOptions({ page, limit: TECHNICIAN_PAGE_SIZE, search });
   const items = query.data?.items ?? [];
   const pagination = query.data?.pagination;
   const searching = query.isFetching || text.trim() !== search;
@@ -271,9 +278,15 @@ function TechnicianPickerDialog({ incident, pending, error, onCancel, onConfirm,
                 <div className={styles.section}>
                   <p><strong>No hay técnicos activos disponibles.</strong></p>
                   <p className={styles.note}>
-                    MapaTI todavía no tiene interfaz para administrar técnicos (alta, desactivación, reactivación):
-                    se gestionan mediante la API del backend. Esta pantalla solo asigna técnicos existentes.
+                    Registra un técnico o reactiva uno inactivo en la administración de técnicos y vuelve a
+                    consultar. Desde aquí solo se asignan técnicos existentes.
                   </p>
+                  <div className={styles.actions}>
+                    <Link to="/technicians" className={`${common.button} ${common.buttonSmall}`}>Ir a la administración de técnicos</Link>
+                    <button type="button" className={`${common.button} ${common.buttonSmall}`} onClick={() => query.refetch()} disabled={query.isFetching}>
+                      {query.isFetching ? 'Consultando…' : 'Volver a consultar'}
+                    </button>
+                  </div>
                 </div>
               )
             ) : (

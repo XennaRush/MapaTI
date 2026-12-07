@@ -138,7 +138,7 @@ describe('API de técnicos', () => {
   });
 
   describe('desactivar y reactivar', () => {
-    it('200 y 409 al repetir; cuerpo con datos 400; sin PATCH ni DELETE', async () => {
+    it('200 y 409 al repetir; cuerpo con datos 400; sin DELETE', async () => {
       const t = await createTechnician({ name: 'Ana' });
       const off = await request('POST', `/api/technicians/${t.id}/deactivate`);
       assert.equal(off.status, 200);
@@ -146,8 +146,57 @@ describe('API de técnicos', () => {
       assertError(await request('POST', `/api/technicians/${t.id}/deactivate`), 409, TM.ALREADY_INACTIVE);
       assertError(await request('POST', `/api/technicians/${t.id}/reactivate`, { x: 1 }), 400, EMPTY_BODY_MESSAGE);
       assert.equal((await request('POST', `/api/technicians/${t.id}/reactivate`, {})).body.data.active, true);
-      assertError(await request('PATCH', `/api/technicians/${t.id}`, { name: 'X' }), 404, 'Recurso no encontrado.');
       assertError(await request('DELETE', `/api/technicians/${t.id}`), 404, 'Recurso no encontrado.');
+    });
+  });
+
+  describe('PATCH /api/technicians/:id', () => {
+    it('200 con el técnico editado; omitidos conservados; null elimina; email normalizado', async () => {
+      const t = await createTechnician({ name: 'Ana', specialty: 'Redes', email: 'ana@example.com' });
+      const res = await request('PATCH', `/api/technicians/${t.id}`, { name: ' Ana Pérez ', email: ' Ana.Perez@Example.COM ' });
+      assert.equal(res.status, 200, res.text);
+      assert.deepEqual(res.body, { status: 'ok', data: { id: t.id, name: 'Ana Pérez', specialty: 'Redes', email: 'ana.perez@example.com', active: true } });
+      const cleared = await request('PATCH', `/api/technicians/${t.id}`, { specialty: null, email: '' });
+      assert.deepEqual(cleared.body.data, { id: t.id, name: 'Ana Pérez', active: true });
+      assert.deepEqual((await request('GET', `/api/technicians/${t.id}`)).body.data, cleared.body.data);
+    });
+
+    it('400 (validación, id, active, fechas, desconocidos, {}), 404 y 409 por email de otro técnico', async () => {
+      const ana = await createTechnician({ name: 'Ana', email: 'ana@example.com' });
+      const beto = await createTechnician({ name: 'Beto' });
+      for (const body of [{}, { name: '' }, { active: false }, { id: ana.id }, { updatedAt: 'x' }, { phone: '1' }, { email: 'no' }]) {
+        assertError(await request('PATCH', `/api/technicians/${beto.id}`, body), 400);
+      }
+      assertError(await request('PATCH', '/api/technicians/x', { name: 'A' }), 400, 'El identificador del técnico no es un UUID válido.');
+      assertError(await request('PATCH', `/api/technicians/${MISSING}`, { name: 'A' }), 404, TM.NOT_FOUND);
+      assertError(await request('PATCH', `/api/technicians/${beto.id}`, { email: 'ANA@example.com' }), 409, TM.EMAIL_IN_USE);
+      assert.equal((await request('GET', `/api/technicians/${beto.id}`)).body.data.email, undefined);
+      // Su propio email no es conflicto.
+      assert.equal((await request('PATCH', `/api/technicians/${ana.id}`, { email: 'Ana@Example.com' })).status, 200);
+    });
+
+    it('cuerpo que no es JSON: 400; error inesperado: 500 sin detalles', async () => {
+      const t = await createTechnician({ name: 'Ana' });
+      const notJson = await request('PATCH', `/api/technicians/${t.id}`, '{"name":"B"}', { 'content-type': 'text/plain' });
+      assertError(notJson, 400);
+      services.technician = { updateTechnician: async () => { throw new Error('Neo4j: detalle interno'); } };
+      const boom = await request('PATCH', `/api/technicians/${t.id}`, { name: 'B' });
+      assertError(boom, 500, 'Error interno del servidor.');
+      assert.doesNotMatch(boom.text, /detalle interno/);
+    });
+
+    it('editar (activo o inactivo) conserva active y las ASSIGNED_TO; el incidente muestra el nombre nuevo sin email', async () => {
+      const ana = await createTechnician({ name: 'Ana', email: 'ana@example.com' });
+      const incident = await createIncident();
+      await request('PUT', `/api/incidents/${incident.id}/technician`, { technicianId: ana.id });
+      await request('POST', `/api/technicians/${ana.id}/deactivate`);
+      const edited = await request('PATCH', `/api/technicians/${ana.id}`, { name: 'Ana Pérez', email: 'ana.perez@example.com' });
+      assert.equal(edited.status, 200);
+      assert.equal(edited.body.data.active, false);
+      assert.equal(graph.assignedTo.get(incident.id), ana.id);
+      const read = await request('GET', `/api/incidents/${incident.id}`);
+      assert.deepEqual(read.body.data.technician, { id: ana.id, name: 'Ana Pérez', active: false });
+      assert.doesNotMatch(read.text, /example\.com/);
     });
   });
 

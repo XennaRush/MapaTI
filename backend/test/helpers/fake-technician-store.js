@@ -56,6 +56,15 @@ export function createTechnicianStore(technicians = new Map()) {
         .slice(skip, skip + limit)
         .map((t) => ({ t: node(t) }));
     }
+    if (query === Q.UPDATE_TECHNICIAN) {
+      const t = technicians.get(params.id);
+      if (!t) return [];
+      for (const [key, value] of Object.entries(params.changes)) {
+        if (value === null) delete t[key]; // SET += con null elimina la propiedad
+        else t[key] = value;
+      }
+      return [{ t: node(t) }];
+    }
     if (query === Q.GET_TECHNICIAN_ACTIVE) {
       return technicians.has(params.id) ? [{ active: technicians.get(params.id).active }] : [];
     }

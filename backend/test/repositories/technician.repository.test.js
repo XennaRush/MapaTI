@@ -41,6 +41,11 @@ describe('TECHNICIAN_QUERIES: inspección estática', () => {
     assert.match(Q.EMAIL_IN_USE, /MATCH \(t:Technician \{email: \$email\}\)\s+WHERE t\.id <> \$id/);
   });
 
+  it('edición (PATCH): MATCH sin crear nodos, SET += $changes, sin tocar active, fechas ni relaciones', () => {
+    assert.match(Q.UPDATE_TECHNICIAN, /^\s*MATCH \(t:Technician \{id: \$id\}\)\s+SET t \+= \$changes\s+RETURN t\s*$/);
+    assert.doesNotMatch(Q.UPDATE_TECHNICIAN, /MERGE|CREATE|active|updatedAt|createdAt|DETACH/);
+  });
+
   it('transiciones de active protegidas por el valor de origen', () => {
     assert.match(Q.DEACTIVATE_TECHNICIAN, /WHERE t\.active = true\s+SET t\.active = false/);
     assert.match(Q.REACTIVATE_TECHNICIAN, /WHERE t\.active = false\s+SET t\.active = true/);
@@ -93,5 +98,17 @@ describe('traducción de resultados', () => {
     assert.equal((await run((tx) => repo.getTechnicianActive(tx, ID), [])).result, null);
     assert.equal((await run((tx) => repo.deactivateTechnician(tx, ID), [])).result, null);
     assert.equal((await run((tx) => repo.reactivateTechnician(tx, ID), [{ t: node({ id: ID, name: 'A', active: true }) }])).result.active, true);
+  });
+});
+
+describe('updateTechnician', () => {
+  it('envía id y changes tal cual (null = eliminar) y devuelve el técnico; sin filas: null', async () => {
+    const changes = { name: 'Ana P.', specialty: null, email: 'ana@b.co' };
+    const updated = await run((tx) => repo.updateTechnician(tx, ID, changes),
+      [{ t: node({ id: ID, name: 'Ana P.', email: 'ana@b.co', active: false }) }]);
+    assert.equal(updated.db.calls.runs[0].query, Q.UPDATE_TECHNICIAN);
+    assert.deepEqual(updated.db.calls.runs[0].params, { id: ID, changes });
+    assert.deepEqual(updated.result, { id: ID, name: 'Ana P.', email: 'ana@b.co', active: false });
+    assert.equal((await run((tx) => repo.updateTechnician(tx, ID, { name: 'X' }), [])).result, null);
   });
 });

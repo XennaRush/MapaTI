@@ -8,17 +8,17 @@ import { MODULES } from './modules.js';
 import { shouldRetry } from './queryClient.js';
 
 describe('Navegación', () => {
-  it('la barra lateral lista los seis módulos y marca los no disponibles', async () => {
+  it('la barra lateral lista los seis módulos, todos disponibles', async () => {
     renderApp('/');
     const nav = screen.getByRole('navigation', { name: 'Navegación principal' });
     const links = within(nav).getAllByRole('link');
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['/', '/elements', '/relationships', '/impact', '/incidents', '/technicians']);
-    expect(within(nav).getAllByText('Pronto')).toHaveLength(1);
+    expect(within(nav).queryByText('Pronto')).not.toBeInTheDocument();
   });
 
-  it('Panel, Elementos, Relaciones, Análisis de impacto e Incidentes están disponibles; Técnicos sigue pendiente', () => {
-    expect(MODULES.filter((m) => m.available).map((m) => m.key)).toEqual(['dashboard', 'elements', 'relationships', 'impact', 'incidents']);
-    expect(MODULES.filter((m) => !m.available).map((m) => m.key)).toEqual(['technicians']);
+  it('los seis módulos están disponibles (Técnicos incluido)', () => {
+    expect(MODULES.filter((m) => m.available).map((m) => m.key)).toEqual(['dashboard', 'elements', 'relationships', 'impact', 'incidents', 'technicians']);
+    expect(MODULES.filter((m) => !m.available)).toEqual([]);
   });
 
   it('navega a Elementos y marca el enlace activo', async () => {
@@ -31,13 +31,6 @@ describe('Navegación', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Elementos' })).toBeInTheDocument();
   });
 
-  it.each(['technicians'])('/%s muestra "En desarrollo" sin datos ni llamadas a su API', async (key) => {
-    const { fetchMock } = renderApp(`/${key}`);
-    expect(screen.getByText('La interfaz de este módulo todavía no está disponible')).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    // Solo las comprobaciones de salud de la barra superior.
-    expect(fetchMock.urls().every((u) => u.pathname.startsWith('/api/health'))).toBe(true);
-  });
 
   it('ruta desconocida: página no encontrada', () => {
     renderApp('/no-existe');
@@ -97,8 +90,8 @@ describe('Panel', () => {
     for (const m of MODULES.filter((x) => x.key !== 'dashboard')) {
       expect(screen.getByText(m.summary)).toBeInTheDocument();
     }
-    expect(screen.getAllByText('En desarrollo')).toHaveLength(1);
-    expect(screen.getAllByText('Disponible')).toHaveLength(4);
+    expect(screen.queryByText('En desarrollo')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Disponible')).toHaveLength(5);
   });
 });
 

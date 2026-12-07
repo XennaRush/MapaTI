@@ -11,8 +11,18 @@ import { checkSkip, createQueryReader, readPagination } from './list-query.js';
 export const TECHNICIAN_CREATE_FIELDS = Object.freeze(['name', 'specialty', 'email']);
 const CREATE_FIELDS = new Set(TECHNICIAN_CREATE_FIELDS);
 
+/** Campos editables con PATCH (6.12): los mismos que en el registro. */
+export const TECHNICIAN_EDITABLE_FIELDS = TECHNICIAN_CREATE_FIELDS;
+
 /** Inmutables o gestionadas por el servidor / por operaciones específicas (6.12, 6.13). */
 const SERVER_MANAGED_FIELDS = new Set(['id', 'active']);
+
+/**
+ * Fechas de otros nodos que Technician NO tiene en el modelo v0.3 (3.3, 6.12:
+ * sin propiedades gestionadas por el servidor). En la edición se rechazan con
+ * un mensaje explícito en lugar de tratarse como un campo desconocido más.
+ */
+const NOT_EDITABLE_DATES = new Set(['createdAt', 'updatedAt']);
 
 /**
  * Formato de email: una parte local y un dominio con al menos un punto, sin
@@ -58,6 +68,48 @@ function normalizeEmail(value, problems) {
 }
 
 /**
+ * name: texto no vacío tras recortar. Devuelve el valor recortado o undefined
+ * (y anota el problema). `required` distingue el registro (obligatorio) de la
+ * edición (solo si se envía; null no se admite porque name es obligatorio).
+ */
+function readName(body, problems, { required }) {
+  const { name } = body;
+  if (name === undefined || name === null) {
+    if (required) problems.push('name es obligatorio');
+    else if (name === null) problems.push('name no puede ser null');
+    return undefined;
+  }
+  if (typeof name !== 'string') {
+    problems.push('name debe ser texto');
+    return undefined;
+  }
+  if (name.trim() === '') {
+    problems.push('name no puede estar vacío');
+    return undefined;
+  }
+  return name.trim();
+}
+
+/** ¿Valor «vacío» de un opcional? null, o texto en blanco. */
+const isBlank = (value) => value === null || (typeof value === 'string' && value.trim() === '');
+
+/**
+ * Lee specialty o email enviados en el cuerpo (ya se sabe que no son undefined).
+ * - En blanco o null: `blank` (registro: no se almacena; edición: null = eliminar).
+ * - specialty: texto recortado. email: normalizado y validado (3.3).
+ * @returns {string|null|undefined} undefined si hay un problema.
+ */
+function readOptional(field, value, problems) {
+  if (isBlank(value)) return null;
+  if (field === 'email') return normalizeEmail(value, problems);
+  if (typeof value !== 'string') {
+    problems.push(`${field} debe ser texto`);
+    return undefined;
+  }
+  return value.trim();
+}
+
+/**
  * Valida y normaliza el cuerpo de registro de un técnico.
  *
  * - name: obligatorio, texto no vacío, recortado.
@@ -87,35 +139,76 @@ export function validateCreateTechnicianInput(body) {
     problems.push(`campos no reconocidos: ${unknown.join(', ')}`);
   }
 
-  let name;
-  if (body.name === undefined || body.name === null) {
-    problems.push('name es obligatorio');
-  } else if (typeof body.name !== 'string') {
-    problems.push('name debe ser texto');
-  } else if (body.name.trim() === '') {
-    problems.push('name no puede estar vacío');
-  } else {
-    name = body.name.trim();
-  }
+  const name = readName(body, problems, { required: true });
 
   const optional = {};
-  const { specialty, email } = body;
-  if (specialty !== undefined && specialty !== null) {
-    if (typeof specialty !== 'string') {
-      problems.push('specialty debe ser texto');
-    } else if (specialty.trim() !== '') {
-      optional.specialty = specialty.trim();
-    }
-  }
-  if (email !== undefined && email !== null && !(typeof email === 'string' && email.trim() === '')) {
-    const normalized = normalizeEmail(email, problems);
-    if (normalized !== undefined) optional.email = normalized;
+  for (const field of ['specialty', 'email']) {
+    if (body[field] === undefined) continue;
+    const value = readOptional(field, body[field], problems);
+    if (typeof value === 'string') optional[field] = value;
   }
 
   if (problems.length > 0) {
     throw new ValidationError(`Datos del técnico no válidos: ${problems.join('; ')}.`);
   }
   return { name, optional };
+}
+
+/**
+ * Valida y normaliza el cuerpo de PATCH /api/technicians/:id (6.12). Misma
+ * semántica que la edición de Element:
+ *
+ * - Solo name, specialty y email. Un campo omitido conserva su valor.
+ * - name: si se envía, texto no vacío (recortado); null: 400.
+ * - specialty y email: null o en blanco => null, que ELIMINA la propiedad.
+ *   email, si trae valor, se normaliza (recorte y minúsculas) y se valida igual
+ *   que en el registro (6.12: misma normalización, validación y unicidad).
+ * - id y active (solo cambia con desactivar o reactivar, 6.13) y las fechas
+ *   createdAt/updatedAt (Technician no tiene fechas en el modelo v0.3): 400.
+ *   Campos no reconocidos: 400.
+ * - Debe incluir al menos un campo editable ({} => 400, como en Element).
+ *
+ * @returns {{ name?: string, specialty?: string|null, email?: string|null }}
+ * @throws {ValidationError}
+ */
+export function validateUpdateTechnicianInput(body) {
+  if (!isPlainObject(body)) {
+    throw new ValidationError('El cuerpo de la solicitud debe ser un objeto JSON.');
+  }
+
+  const problems = [];
+  const keys = Object.keys(body);
+
+  const notEditable = keys.filter((k) => SERVER_MANAGED_FIELDS.has(k) || NOT_EDITABLE_DATES.has(k));
+  if (notEditable.length > 0) {
+    problems.push(`no se permite modificar ${notEditable.join(', ')}`);
+  }
+  const unknown = keys.filter((k) => !CREATE_FIELDS.has(k) && !SERVER_MANAGED_FIELDS.has(k) && !NOT_EDITABLE_DATES.has(k));
+  if (unknown.length > 0) {
+    problems.push(`campos no reconocidos: ${unknown.join(', ')}`);
+  }
+
+  const sent = (field) => body[field] !== undefined;
+  const changes = {};
+
+  if (sent('name')) {
+    const name = readName(body, problems, { required: false });
+    if (name !== undefined) changes.name = name;
+  }
+  for (const field of ['specialty', 'email']) {
+    if (!sent(field)) continue;
+    const value = readOptional(field, body[field], problems);
+    if (value !== undefined) changes[field] = value;
+  }
+
+  if (!TECHNICIAN_EDITABLE_FIELDS.some(sent)) {
+    problems.push(`debe incluir al menos uno de: ${TECHNICIAN_EDITABLE_FIELDS.join(', ')}`);
+  }
+
+  if (problems.length > 0) {
+    throw new ValidationError(`Datos del técnico no válidos: ${problems.join('; ')}.`);
+  }
+  return changes;
 }
 
 /**
