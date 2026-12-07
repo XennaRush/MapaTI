@@ -49,14 +49,24 @@ Superficie (H):
 | Nivel | Contenido | Impacto si se expone |
 |---|---|---|
 | **S1 Pública** | Nombre del servicio, uptime (`GET /api/health`). | Despreciable. |
-| **S2 Interna** | Versión de Neo4j (`GET /api/health/neo4j` → `Neo4j/5.27-aura`), estado de la conexión, catálogos. | Bajo: facilita el reconocimiento. |
+| **S2 Interna** | Versión de Neo4j (`GET /api/health/neo4j` → `Neo4j/5.27-aura`), estado de la conexión, catálogos; `Technician.specialty` (ver la tabla de campos de `Technician`). | Bajo: facilita el reconocimiento. |
 | **S3 Confidencial de infraestructura** | Nombres, tipos, `description` y `location` de elementos; topología (`DEPENDS_ON`, `CONNECTED_TO`); resultados de impacto («qué cae si cae X»); incidentes abiertos y sus descripciones; métricas del panel. | **Alto**: un atacante obtiene el mapa de puntos únicos de fallo y los incidentes en curso. |
-| **S4 Datos personales** | `Technician.email`, `name`, `specialty`; asignaciones (quién atiende qué). Futuro: cuentas de usuario, IP en registros. | **Alto** (legal y de privacidad). |
+| **S4 Datos personales** | `Technician.email` (contacto, acceso restringido); `Technician.name` y las asignaciones (quién atiende qué), como datos personales de uso operativo; futuro: cuentas de usuario, IP en registros. | **Alto** (legal y de privacidad). |
 | **S5 Secretos** | Credenciales de Neo4j; futuros secretos del proveedor de identidad. | **Crítico**. |
+
+Campos de `Technician` (R; la clasificación no cambia el contrato actual de la API):
+
+| Campo | Clase | Quién lo ve (futuro) | Justificación |
+|---|---|---|---|
+| `email` | **S4**, contacto | `operator`, `admin` (`technicians:read-contact`) | Dato de contacto directo; no es necesario para consultar ni para saber quién atiende un incidente. |
+| `name` | **S4**, uso operativo | Todos los roles autenticados | Identifica a una persona, pero es el mínimo imprescindible para coordinar (ya aparece en incidentes y en el panel). Se expone solo a usuarios autenticados y nunca en registros ni en la auditoría (allí, ids). |
+| `specialty` | **S2**, interna (reclasificada) | Todos los roles autenticados | Describe un área de trabajo («Redes», «Bases de datos»), no a la persona: por sí sola no la identifica ni permite contactarla, y ayuda a entender quién atiende qué. Sigue sin salir del sistema: solo usuarios autenticados, fuera de registros. |
+
+La combinación nombre + especialidad sigue siendo dato personal (identifica a alguien en un contexto); por eso todo el recurso exige sesión y su exportación o registro sigue las reglas de minimización.
 
 Respuestas que necesitan protección adicional (I/R):
 
-- Endpoints de técnicos (27, 29): S4. Ya hoy el email solo aparece ahí, nunca en el resumen `technician` de los incidentes ni en el panel (H: `api-tecnicos.md`; prueba del panel). Propuesta: ocultarlo a `viewer`.
+- Endpoints de técnicos (27, 29): contienen `email` (S4). Ya hoy el email solo aparece ahí, nunca en el resumen `technician` de los incidentes ni en el panel (H: `api-tecnicos.md`; prueba del panel). Propuesta (D-6): ocultarlo a `viewer`; `name` y `specialty` visibles para todos los roles autenticados.
 - Impacto (15) y dependencias (9): S3. Son el activo más valioso para un atacante.
 - `description` de elementos e incidentes es **texto libre**: puede contener IP, contraseñas pegadas por error o datos personales. No debe copiarse a registros ni a la auditoría (`audit-trail-architecture-v1.md`, §5).
 
@@ -97,10 +107,10 @@ Escala: Probabilidad (B/M/A) e Impacto (B/M/A/C) → Severidad. Prioridad: **P0*
 | T-2 | Usuario con permisos excesivos | Grafo, técnicos | Todos los usuarios con el mismo poder (C-2) | A | A | **Alta** | Roles mínimos (`viewer` por defecto en invitaciones), revisión periódica de roles. | P1 |
 | T-3 | Usuario de solo lectura modifica infraestructura | Grafo | Petición directa a un endpoint de escritura | A | M | **Alta** | `authorize()` en el backend; el frontend solo oculta botones. Pruebas de matriz por rol. | P1 |
 | T-4 | Desactivación de elementos críticos | Análisis de impacto | `POST …/deactivate` (oculta dependientes del impacto) | A | M | **Alta** | `elements:lifecycle` solo `operator`/`admin`; auditoría con estado anterior; advertencias ya existentes en la respuesta. | P1 |
-| T-5 | Eliminación indebida de incidentes | Registro de incidentes | `DELETE /api/incidents/:id` (físico) | M | M | **Media-alta** | `incidents:delete`; evento de auditoría con copia de campos no sensibles; solo `open` (regla actual). | P1 |
+| T-5 | Eliminación indebida de incidentes | Registro de incidentes | `DELETE /api/incidents/:id` (físico) | M | M | **Media-alta** | `incidents:delete` **solo `admin`** (D-7); evento de auditoría con copia de campos no sensibles; solo `open` (regla actual). | P1 |
 | T-6 | Asignación a técnicos no autorizados | Asignaciones | `PUT …/technician` con un UUID cualquiera | M | B | Media | Regla actual: solo técnicos activos (409). Permiso `incidents:assign`; auditoría de reasignaciones. | P1 |
-| T-7 | Acceso a información personal | Emails de técnicos | `GET /api/technicians` (C-3) | A | A (si expuesta) | **Alta** | Autenticación; `technicians:read-contact`; minimización en registros y auditoría. | P0/P1 |
-| T-8 | Suplantación de usuarios | Identidad | Credenciales robadas, phishing | A | M | **Alta** | Proveedor gestionado con MFA (obligatorio para `admin`), bloqueo por intentos, sesiones cortas. | P1 |
+| T-7 | Acceso a información personal | Emails y nombres de técnicos | `GET /api/technicians` (C-3) | A | A (si expuesta) | **Alta** | Autenticación; `email` solo con `technicians:read-contact`; minimización en registros y auditoría (§3, campos de `Technician`). | P0/P1 |
+| T-8 | Suplantación de usuarios | Identidad | Credenciales robadas, phishing | A | M | **Alta** | Proveedor gestionado; autenticación fuerte obligatoria para `admin` (passkey o factor fuerte según el proveedor elegido, `auth-architecture-v1.md` §3.1), bloqueo por intentos, sesiones cortas. | P1 |
 | T-9 | Robo o filtración de tokens | Sesión | XSS, almacenamiento persistente del navegador, registros | A | M | **Alta** | Tokens solo en memoria, nunca en `localStorage`; access token corto (≤ 15 min recomendado); rotación de refresh token con detección de reutilización; redacción de `Authorization` en registros; CSP en el frontend. | P1 |
 | T-10 | CSRF | Escrituras | Petición desde otro sitio con credenciales ambientales | A | **B** con Bearer | Baja | Con `Authorization: Bearer` (diseño recomendado) el navegador no envía la credencial automáticamente: CSRF no aplica. Si en el futuro se usan cookies de sesión (BFF): `SameSite=Lax`/`Strict`, comprobación de `Origin` y cabecera personalizada. | P1 (verificar) |
 | T-11 | XSS | Sesión, datos | Texto libre (`description`, `title`, nombres) renderizado | A | B | Media | Hoy React escapa y no hay HTML crudo (H). Añadir CSP estricta en el servidor estático, regla de revisión: prohibido `dangerouslySetInnerHTML`. | P1 |

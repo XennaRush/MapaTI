@@ -38,7 +38,7 @@ La autenticación, la autorización y la auditoría necesitan guardar dos cosas 
 | `requestId`, `clientIp`, `userAgentFamily` | String | No | IP truncada. |
 | `schemaVersion` | Integer | Sí | |
 
-`AuditEvent` es **inmutable**: la aplicación no tiene ninguna operación que lo actualice o lo borre, salvo la purga por retención (que deja su propio evento).
+`AuditEvent` es **append-only por política de la aplicación**: MapaTI no tiene ninguna operación que lo actualice o lo borre, salvo la purga por retención (que deja su propio evento). No es inmutable a nivel de base de datos: quien tenga credenciales de Neo4j puede alterarlo (límites en `audit-trail-architecture-v1.md`, §4.1).
 
 ## 3. Relación nueva
 

@@ -32,20 +32,20 @@ Vínculo **opcional** 0..1 ↔ 0..1: `(:UserAccount)-[:REPRESENTS]->(:Technician
 
 ## 3. Comparativa de proveedores
 
-Fuentes oficiales consultadas el 2026-12-07; las cifras pueden cambiar.
+Fuentes oficiales consultadas el 2026-12-07 (comparativa inicial y revisión de Auth0 y Supabase del mismo día); las cifras pueden cambiar.
 
 | Criterio | Supabase Auth | Clerk | Auth0 | Keycloak (autoalojado) | ZITADEL |
 |---|---|---|---|---|---|
-| Plan gratuito | 50 000 MAU; 2 proyectos activos; **proyectos gratuitos se pausan tras 1 semana de inactividad** (H, supabase.com/pricing) | Hobby: 50 000 MRU por app; sin MFA, sin bloqueo de usuarios, sesión fija de 7 días (H, clerk.com/pricing) | 25 000 MAU; **gestión de roles no disponible**; factores MFA «Pro» no disponibles (H, auth0.com/pricing) | Software libre, sin licencia (Apache-2.0, H) | Nube: 100 usuarios activos **diarios** (H, zitadel.com/pricing) |
-| Primer plan de pago | Pro desde 25 USD/mes, 100 000 MAU incluidos y después 0,00325 USD/MAU (H) | Pro 25 USD/mes (20 anual), 0,02 USD/MRU de 50 001 a 100 000 (H) | Essentials B2C desde 35 USD/mes (500 MAU); B2B desde 150 USD/mes (H) | Coste de infraestructura: servidor + BD relacional (I) | PRO 100 USD/mes (H) |
+| Plan gratuito | 50 000 MAU; 2 proyectos activos; **proyectos gratuitos se pausan tras 1 semana de inactividad** (H, supabase.com/pricing) | Hobby: 50 000 MRU por app; sin MFA, sin bloqueo de usuarios, sesión fija de 7 días (H, clerk.com/pricing) | 25 000 MAU; **passkeys incluidas**; «Pro MFA Factors» **no disponibles**; gestión de roles no disponible (H, auth0.com/pricing) | Software libre, sin licencia (Apache-2.0, H) | Nube: 100 usuarios activos **diarios** (H, zitadel.com/pricing) |
+| Primer plan de pago | Pro desde 25 USD/mes, 100 000 MAU incluidos y después 0,00325 USD/MAU (H) | Pro 25 USD/mes (20 anual), 0,02 USD/MRU de 50 001 a 100 000 (H) | Essentials B2C desde 35 USD/mes con 500 MAU, incluye Pro MFA Factors; B2B desde 150 USD/mes (H) | Coste de infraestructura: servidor + BD relacional (I) | PRO 100 USD/mes (H) |
 | Integración con Express | Verificación local por JWKS (`…/auth/v1/.well-known/jwks.json`) con claves asimétricas ES256/RS256; HS256 «no recomendado» (H, docs/auth/jwts y signing-keys) | `@clerk/express` (`clerkMiddleware`, `getAuth`) o verificación sin red con clave pública; RS256 (H) | `express-oauth2-jwt-bearer` (issuer + audience, JWKS por descubrimiento); Auth0 recomienda `@auth0/auth0-express-api` para proyectos nuevos (H) | OIDC estándar (cualquier biblioteca OIDC certificada) (I) | OIDC estándar, certificado (H, repositorio) |
-| Flujo para la web | PKCE soportado; `@supabase/ssr` para cookies **en beta e «inestable»** (H) | SDK propio; cookie `__session` en mismo origen o cabecera `Authorization` (H) | Authorization Code + PKCE; el SDK SPA guarda tokens **en memoria por defecto** (H) | Authorization Code + PKCE (`pkceMethod: 'S256'` por defecto en su adaptador JS, H) | OIDC + PKCE (I) |
+| Flujo para la web | supabase-js con PKCE; `@supabase/ssr` para cookies en beta e «inestable» (H). Por separado, **OAuth 2.1 Server (beta)**: proveedor OIDC con Authorization Code + PKCE obligatorio, clientes confidenciales y discovery (H, §3.2) | SDK propio; cookie `__session` en mismo origen o cabecera `Authorization` (H) | Authorization Code + PKCE; el SDK SPA guarda tokens **en memoria por defecto** (H) | Authorization Code + PKCE (`pkceMethod: 'S256'` por defecto en su adaptador JS, H) | OIDC + PKCE (I) |
 | Renovación | Refresh token de un solo uso; reutilización fuera de 10 s termina la sesión (H) | Token de sesión «de vida corta» renovado por el SDK (H; duración exacta NV) | Rotación con detección de reutilización: invalida la familia (H) | «Revoke Refresh Token» configurable (H) | NV |
-| MFA | TOTP incluido en todos los planes; SMS de pago (H) | Solo Pro/Business (H) | Free: NV qué factores; «Pro MFA» desde Essentials (H) | OTP y WebAuthn (H) | OTP, U2F, passkeys (H) |
+| MFA | TOTP gratuito y activado por defecto en todos los proyectos; MFA por teléfono no incluida en Free y de pago en Pro (75 USD/mes el primer proyecto) (H) | Solo Pro/Business (H) | Passkeys en todos los planes (autenticación fuerte de primer factor, no un factor MFA). «Pro MFA Factors» solo desde Essentials. Qué factores MFA hay en Free: no lo indica la documentación (NV) (H) | OTP y WebAuthn (H) | OTP, U2F, passkeys (H) |
 | Invitación | `inviteUserByEmail` (solo servidor) (H) | Invitaciones de organización en complemento B2B gratuito (H) | NV en las páginas consultadas | Acciones requeridas y email de restablecimiento (H) | NV |
 | Desactivar cuentas | `ban_duration` (H); si revoca sesiones abiertas: NV | Bloqueo solo Pro/Business (H) | NV | Revocación por fecha; cerrar sesiones **no** revoca access tokens ya emitidos (H) | NV |
 | Roles | Hook de claims personalizado (Free/Pro, H) | Roles de organización; personalizados con complemento (H) | No en Free (H) | Roles de realm y de cliente (H) | RBAC (H) |
-| Correo | Proveedor integrado: **2 emails/hora** → SMTP propio obligatorio en la práctica (H) | NV | NV | SMTP propio (H) | NV |
+| Correo | Proveedor integrado: 2 mensajes/hora, solo a direcciones preautorizadas del equipo, «not meant for production use» → SMTP propio obligatorio (H) | NV | NV | SMTP propio (H) | NV |
 | Autoalojamiento | Posible (Docker); servidor `supabase/auth` con licencia MIT (H) | No documentado (NV) | Solo «Private Deployment» en Enterprise (H) | Sí: requiere BD relacional (PostgreSQL, MySQL…), HTTPS obligatorio; ~1250 MB de RAM base por pod según su guía (H) | Sí: PostgreSQL ≥ 14, ~512 MB (H); AGPL-3.0 (H) |
 | Dependencia del proveedor | Baja (salida autoalojable MIT) | Alta (SDK y modelo propietarios) | Media-alta (OIDC estándar, pero sin salida autoalojada) | Ninguna | Baja |
 | Complejidad operativa | Baja (gestionado) | Baja | Baja | **Alta** (servidor, BD, copias, actualizaciones, HTTPS) | Media (nube) / alta (autoalojado) |
@@ -56,12 +56,51 @@ Valoración (I/R):
 - **Clerk**: descartado para MapaTI. MFA y bloqueo de usuarios solo de pago, y el modelo es propietario (SDK de UI y sesiones propios); maximiza la dependencia.
 - **Keycloak**: la opción más completa y sin coste de licencia, pero añade un servidor con estado, una base relacional y su operación. Para un piloto pequeño es la mayor carga operativa. Queda como **ruta de salida** si el coste o la dependencia de un SaaS dejan de ser aceptables (el diseño OIDC lo permite sin reescribir el backend).
 - **ZITADEL nube**: el límite gratuito es diario (100 DAU) y el primer plan cuesta 100 USD/mes; licencia AGPL si se autoaloja. Sin ventaja clara frente a las otras dos gestionadas.
-- **Supabase Auth**: mejor relación coste/funciones (MFA TOTP gratis, MIT autoalojable). En contra para este diseño: la pausa de proyectos gratuitos, el límite de 2 emails/hora sin SMTP propio y que su integración web con cookies está en beta. Además, es una API propia (GoTrue): si actúa como proveedor OIDC estándar para clientes confidenciales de terceros es **NV**.
-- **Auth0**: OIDC estándar de referencia (Authorization Code + PKCE, clientes confidenciales, rotación con detección de reutilización), sin pausa documentada en Free y suficiente para un piloto (25 000 MAU). En contra: sin roles en Free (no los necesitamos: el rol vive en MapaTI), MFA en Free **NV**, sin autoalojamiento.
+- **Supabase Auth**: mejor relación coste/funciones (TOTP gratis, servidor MIT autoalojable) y, con su **OAuth 2.1 Server**, un proveedor OIDC utilizable por nuestro backend como cliente confidencial (§3.2). En contra para este diseño: el OAuth Server está en beta; la pantalla de inicio de sesión y de consentimiento la construye y aloja el propio proyecto con supabase-js, lo que reintroduce tokens en el navegador en esa pantalla (§3.2); el plan Free pausa los proyectos tras una semana de inactividad; el correo integrado no sirve para producción.
+- **Auth0**: OIDC estándar de referencia (Authorization Code + PKCE, clientes confidenciales, rotación con detección de reutilización), páginas de inicio de sesión alojadas por el proveedor, sin pausa documentada en Free y suficiente para un piloto (25 000 MAU), con passkeys incluidas. En contra: «Pro MFA Factors» no incluidos en Free; **una conexión con passkeys debe mantener también las contraseñas** (§3.1); sin roles en Free (no los necesitamos: los roles de MapaTI son propios y no dependen de los de Auth0); sin autoalojamiento.
 
-**Recomendación (R, decisión D-1):** **Auth0 (plan Free) para el piloto**, integrado **solo mediante OIDC estándar** desde el backend (patrón BFF, §4). Salida prevista: Keycloak autoalojado u otro IdP OIDC, cambiando configuración y migrando cuentas. Alternativa válida si se prefiere menor dependencia y menor coste a escala: Supabase Auth en plan Pro (25 USD/mes) con SMTP propio, condicionada a verificar su soporte OIDC para clientes confidenciales.
+**Recomendación provisional (R, decisión D-1, pendiente):** **Auth0 Free para el piloto**, integrado **solo mediante OIDC estándar** desde el backend (patrón BFF, §4), **condicionado** a demostrar en un *spike* que se puede exigir passkey a las cuentas `admin` sin que una alternativa menos segura dé acceso administrativo (§3.1). Si no es posible: evaluar **Auth0 Essentials** (Pro MFA: exigir un factor fuerte a los administradores) o **Supabase Pro** (OAuth 2.1 Server + TOTP obligatorio para administradores) antes de elegir. La selección definitiva queda pendiente de ese *spike* real y aislado. Salida prevista en cualquier caso: Keycloak autoalojado u otro IdP OIDC, cambiando configuración y migrando cuentas.
 
-Comprobaciones obligatorias del *spike* (entrada de la fase 1): MFA disponible en Auth0 Free para las cuentas `admin`; proveedor de correo (en Auth0 el correo integrado es para pruebas: NV, prever SMTP propio); límites de peticiones del inicio de sesión; política de cuentas inactivas del plan.
+*Spike* de selección (antes de la fase 1; **no realizado**, y en este trabajo no se han creado cuentas, registrado usuarios ni generado credenciales): un tenant/proyecto de prueba aislado y desechable, usuarios ficticios, sin datos ni credenciales de producción. Debe comprobar:
+
+1. La política de passkeys para administradores de §3.1 (incluida la vía de recuperación y el registro de una passkey nueva tras entrar con contraseña).
+2. El flujo BFF completo con `openid-client` (descubrimiento, PKCE, ID token, cierre de sesión).
+3. El proveedor de correo y sus límites (prever SMTP propio).
+4. Los límites de peticiones del inicio de sesión y la política de cuentas inactivas del plan.
+
+### 3.1 Passkeys en Auth0 y cuentas administrativas
+
+Hechos (H, auth0.com/pricing y docs de passkeys, *post-login trigger* y factores MFA, consultados 2026-12-07):
+
+- **Passkey ≠ factor MFA.** Una passkey es un mecanismo de **autenticación fuerte de primer factor** (credencial FIDO resistente a *phishing* que sustituye a la contraseña al iniciar sesión). Los **«Pro MFA Factors»** son **segundos factores** que se añaden tras el primero. Free incluye passkeys; «Pro MFA Factors» figuran como «Not available» en Free e «Included» desde Essentials. El factor WebAuthn como MFA aparece dentro de esa familia de pago.
+- Las passkeys se configuran **por conexión de base de datos**.
+- «Database connections with passkeys enabled must also still have passwords enabled» y «Passkeys do not replace or invalidate a user's existing credentials»: **no se puede configurar una conexión solo con passkeys**; la contraseña sigue existiendo como alternativa.
+- Las Actions *post-login* existen en todos los planes (Free: 5 «Actions + Forms»). Pueden inspeccionar `event.authentication.methods` (método `passkey`) y denegar el acceso con `api.access.deny(...)`. La documentación indica que esa detección requiere la conexión con passkeys y MFA habilitados; si eso es posible en Free es **NV**.
+
+Consecuencia: **en Auth0 Free no se puede imponer «solo passkey» en el propio IdP.** Lo más que permite el diseño es un control compensatorio, a verificar en el *spike*:
+
+1. Una Action *post-login* añade al ID token un claim propio con los métodos usados (p. ej. `https://mapati/auth_methods`).
+2. **MapaTI** (que es quien conoce el rol, porque los roles son propios) rechaza en `/auth/callback` la sesión de una cuenta `admin` cuyo inicio de sesión no incluya `passkey`.
+3. Riesgo abierto: si alguien entra con contraseña (p. ej. tras un restablecimiento por email) y el IdP le permite **registrar una passkey nueva** (registro progresivo), en el siguiente inicio de sesión superaría el control. Si el *spike* no demuestra que el registro de passkeys exige ya una passkey o un factor fuerte, el requisito «sin alternativa menos segura» **no se cumple** con Auth0 Free.
+
+### 3.2 Supabase OAuth 2.1 Server y el BFF
+
+Hechos (H, supabase.com/docs/guides/auth/oauth-server y subpáginas *getting started*, *OAuth flows*, *token security*; supabase.com/pricing; consultados 2026-12-07):
+
+- Estado: «in beta and available on all Supabase plans», sin coste aparte; se habilita por proyecto.
+- OIDC: «ID tokens (with `openid` scope), UserInfo endpoint, and OIDC discovery». Discovery en `https://<project-ref>.supabase.co/auth/v1/.well-known/openid-configuration` (y `…/oauth-authorization-server`); JWKS en `…/auth/v1/.well-known/jwks.json`. Los ID tokens exigen claves asimétricas (RS256/ES256): «ID token generation will fail with HS256». Validez de 1 hora.
+- Authorization Code + **PKCE obligatorio** (OAuth 2.1); `code_challenge_method` S256 recomendado (también admite `plain`: el cliente debe usar S256).
+- Clientes públicos y **confidenciales**; `token_endpoint_auth_method`: `client_secret_basic` (por defecto en confidenciales), `client_secret_post`, `none` (solo públicos).
+- Refresh tokens emitidos a los clientes OAuth, que «may be rotated». Detección de reutilización para estos clientes: no documentada (NV).
+- Ámbitos personalizados «not currently supported» (solo `openid`, `email`, `profile`, `phone`). No nos afecta: los roles son de MapaTI.
+- **Pantalla de autorización/consentimiento**: la construye el proyecto. Supabase redirige a la «authorization path» configurada sobre la Site URL (p. ej. `https://example.com/oauth/consent?authorization_id=…`), y esa página usa supabase-js (`supabase.auth.oauth.getAuthorizationDetails`, `approveAuthorization`, `denyAuthorization`). El usuario **debe tener sesión de Supabase** en esa página: si no la tiene, se le lleva a una pantalla de inicio de sesión, también propia.
+- TOTP «free to use and is enabled on all Supabase projects by default». Pro desde 25 USD/mes con 100 000 MAU y después 0,00325 USD/MAU; Free 50 000 MAU, 2 proyectos activos, «Free projects are paused after 1 week of inactivity». Correo integrado: solo direcciones preautorizadas, 2 mensajes/hora, «not meant for production use».
+
+Por qué es más compleja con nuestro BFF (I):
+
+- **Lado MapaTI, compatible**: el backend sería un cliente OIDC confidencial con `openid-client` (discovery, PKCE, `client_secret_basic`, validación del ID token por JWKS), igual que con Auth0. El estado beta de `@supabase/ssr` no interviene aquí.
+- **Lado servidor de autorización, trabajo y superficie nuevos**: Supabase no aloja las pantallas de inicio de sesión, MFA, recuperación ni consentimiento. Hay que construirlas y operarlas con supabase-js, y en ellas el navegador **sí** mantiene una sesión de Supabase (access y refresh tokens). Es justo lo que el BFF quiere evitar en la aplicación. Mitigaciones posibles: alojar esas pantallas en un **origen separado** (p. ej. `auth.<dominio>`), sin código de MapaTI, con CSP estricta y sesión corta, para que un XSS en MapaTI no alcance esos tokens; o renderizarlas en servidor con `@supabase/ssr` (beta) para usar cookies `HttpOnly`.
+- Resultado: Supabase Pro es viable y barato, pero exige construir y proteger un componente de autenticación propio y depende de una función en beta. Auth0 ofrece esas pantallas alojadas. Por eso Supabase queda como alternativa evaluable en el *spike*, no descartada.
 
 ## 4. Arquitectura recomendada: BFF con sesión en cookie HttpOnly
 
@@ -117,7 +156,11 @@ sequenceDiagram
 
 ### Almacén de sesiones y la regla de una sola instancia
 
-- Fase 1: **en memoria del proceso** (un `Map` con caducidad). Es correcto porque hay una sola instancia; la consecuencia es que **un reinicio o despliegue cierra todas las sesiones** (los usuarios vuelven a iniciar sesión, normalmente sin contraseña gracias a la sesión SSO del IdP). Aceptable para un piloto (R, decisión D-4).
+- **Solo para el piloto** (R, decisión D-4): **en memoria del proceso** (un `Map`). Es correcto porque hay una sola instancia; la consecuencia es que **un reinicio o despliegue cierra todas las sesiones** (los usuarios vuelven a iniciar sesión, normalmente sin contraseña gracias a la sesión SSO del IdP). Controles obligatorios:
+  - caducidad por inactividad (30 min) y caducidad absoluta (TTL de 12 h);
+  - límite por cuenta (5 sesiones; al superarlo se elimina la más antigua) y límite global (p. ej. 10 000 sesiones; al alcanzarlo se rechazan inicios de sesión nuevos con 503, para que el almacén no crezca sin control);
+  - limpieza periódica de sesiones caducadas (temporizador `unref`, cada minuto) además de la comprobación en cada petición;
+  - las transacciones de inicio de sesión pendientes (`state`, `nonce`, `code_verifier`) con TTL de 10 min y el mismo límite global.
 - Evolución: almacén persistente si los reinicios frecuentes molestan. Requiere decidir dónde (nodo `Session` en Neo4j vía v0.4, o un almacén externo); no se adopta todavía.
 - Nunca dos instancias: un almacén en memoria con dos instancias rompería las sesiones, igual que la cola de escritura rompería la serialización (ver `production-readiness-v1.md`).
 

@@ -40,9 +40,9 @@ Sensibilidad de la respuesta (ver `threat-model-v1.md`, §3): **S1** pública ·
 | 24 | POST | `/api/incidents/:id/close` | Incidents | `Incident.status` (terminal) | S | Medio-alto (irreversible) | S3 | `incidents:transition` |
 | 25 | PUT | `/api/incidents/:id/technician` | Incidents | `ASSIGNED_TO` (asigna o reasigna) | A | Medio | S3/S4 (nombre del técnico) | `incidents:assign` |
 | 26 | DELETE | `/api/incidents/:id/technician` | Incidents | `ASSIGNED_TO` | A | Medio | S3 | `incidents:assign` |
-| 27 | GET | `/api/technicians` | Technicians | `Technician` | L | **Alto** | **S4** (email, especialidad) | `technicians:read` |
+| 27 | GET | `/api/technicians` | Technicians | `Technician` | L | **Alto** | **S4** (`email`; `name` de uso operativo), S2 (`specialty`) | `technicians:read` |
 | 28 | POST | `/api/technicians` | Technicians | `Technician` | C | Medio | S4 | `technicians:write` |
-| 29 | GET | `/api/technicians/:id` | Technicians | `Technician` | L | Alto | **S4** | `technicians:read` |
+| 29 | GET | `/api/technicians/:id` | Technicians | `Technician` | L | Alto | **S4** (`email`; `name`), S2 (`specialty`) | `technicians:read` |
 | 30 | PATCH | `/api/technicians/:id` | Technicians | `Technician` (nombre, especialidad, email) | M | Medio | S4 | `technicians:write` |
 | 31 | POST | `/api/technicians/:id/deactivate` | Technicians | `Technician.active` (deja de ser asignable) | S | Medio | S4 | `technicians:lifecycle` |
 | 32 | POST | `/api/technicians/:id/reactivate` | Technicians | `Technician.active` | S | Medio | S4 | `technicians:lifecycle` |
@@ -70,7 +70,8 @@ Se adoptan los tres roles sugeridos, con dos ajustes justificados. No se añaden
 Ajustes respecto a la propuesta inicial:
 
 1. **Escritura de técnicos solo `admin`.** La propuesta daba a Engineer solo «Consultar técnicos». Los técnicos contienen datos personales (email) y su desactivación cambia quién puede recibir incidentes: es administración de personas, no operación.
-2. **Email de técnicos solo `operator` y `admin`** (permiso `technicians:read-contact`). Un `viewer` necesita saber quién atiende un incidente, no su correo. Implica **cambiar el contrato** de `GET /api/technicians` para `viewer` (omitir `email`); requiere aprobación (decisión D-6 en `README.md`).
+2. **Email de técnicos solo `operator` y `admin`** (permiso `technicians:read-contact`). Un `viewer` necesita saber quién atiende un incidente, no su correo. `name` y `specialty` siguen visibles para `viewer`: `specialty` se reclasifica como información interna (S2) y `name` es el dato personal mínimo para coordinar (justificación en `threat-model-v1.md`, §3). Implica **cambiar el contrato** de `GET /api/technicians` para `viewer` en la fase 2; el contrato actual no cambia en esta fase (D-6).
+3. **Eliminación de incidentes solo `admin`** (D-7).
 
 No se crea un rol «auditor»: la auditoría la consulta `admin`. Si en el futuro hay auditores externos sin permisos de administración, se añadirá entonces.
 
@@ -90,7 +91,7 @@ No se crea un rol «auditor»: la auditoría la consulta `admin`. Si en el futur
 | 15 | `GET /api/elements/:id/impact` | `impact:run` | ✔ | ✔ | ✔ |
 | 16, 17, 19 | `GET` de incidentes | `incidents:read` | ✔ | ✔ | ✔ |
 | 18, 20 | `POST /api/incidents`, `PATCH /api/incidents/:id` | `incidents:write` | ✘ | ✔ | ✔ |
-| 21 | `DELETE /api/incidents/:id` | `incidents:delete` | ✘ | ✔ (D-7) | ✔ |
+| 21 | `DELETE /api/incidents/:id` | `incidents:delete` | ✘ | ✘ (D-7) | ✔ |
 | 22–24 | `POST …/start` · `/resolve` · `/close` | `incidents:transition` | ✘ | ✔ | ✔ |
 | 25, 26 | `PUT`/`DELETE /api/incidents/:id/technician` | `incidents:assign` | ✘ | ✔ | ✔ |
 | 27, 29 | `GET /api/technicians`, `GET /api/technicians/:id` | `technicians:read` (+ `technicians:read-contact` para `email`) | ✔ sin `email` | ✔ | ✔ |
@@ -103,16 +104,27 @@ No se crea un rol «auditor»: la auditoría la consulta `admin`. Si en el futur
 
 Sobre la fila 25 (asignación): el permiso no basta. La regla de negocio actual ya impide asignar a un técnico **inactivo** (H: `incident.service.js`, 409). La amenaza «asignar a técnicos no autorizados» se reduce a esa regla más el permiso `incidents:assign`; no se propone una lista de técnicos permitidos por operador (no hay requisito).
 
-D-7: se propone que `operator` pueda eliminar incidentes `open` (corrige registros erróneos), con evento de auditoría que guarde una copia de los campos no sensibles del incidente eliminado. Alternativa más restrictiva: solo `admin`. Requiere decisión.
+D-7 (recomendación confirmada, pendiente de implementación): la eliminación física de incidentes `open` es **exclusiva de `admin`**. Un `operator` que registre un incidente por error lo comunica a un administrador. Cada eliminación deja un evento de auditoría con una copia de los campos no sensibles del incidente eliminado.
+
+### Contrato futuro de técnicos por rol (fase 2; hoy no cambia)
+
+| Campo | `viewer` | `operator` | `admin` |
+|---|---|---|---|
+| `id`, `name`, `active` | ✔ | ✔ | ✔ |
+| `specialty` | ✔ | ✔ | ✔ |
+| `email` | omitido (la propiedad no aparece) | ✔ | ✔ |
+
+Aplica a `GET /api/technicians` y `GET /api/technicians/:id`. Las respuestas de escritura (`POST`, `PATCH`, `deactivate`, `reactivate`) solo las reciben roles con `technicians:write`/`technicians:lifecycle` (`admin`), que ven el `email`. Al implementarlo se documentará en `docs/arquitectura/api-tecnicos.md`, y el frontend tratará `email` como opcional.
 
 ## 4. Mapa de permisos por rol (R)
 
 ```
 viewer   = elements:read, impact:run, incidents:read, technicians:read, dashboard:read
 operator = viewer + elements:write, elements:lifecycle, relationships:write,
-           incidents:write, incidents:transition, incidents:assign, incidents:delete,
+           incidents:write, incidents:transition, incidents:assign,
            technicians:read-contact, system:health
-admin    = operator + technicians:write, technicians:lifecycle, users:admin, audit:read
+admin    = operator + incidents:delete, technicians:write, technicians:lifecycle,
+           users:admin, audit:read
 ```
 
 ## 5. Autorización centralizada y denegación por defecto (R)

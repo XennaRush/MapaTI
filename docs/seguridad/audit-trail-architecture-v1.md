@@ -50,7 +50,7 @@ No se auditan las lecturas en V1 (volumen alto, poco valor) salvo las de adminis
 | Criterio | Nodos en Neo4j (etiqueta aislada) | BD relacional separada | Plataforma externa | Registros estructurados |
 |---|---|---|---|---|
 | Atomicidad con el cambio | **Sí**: misma transacción `executeWrite` que el cambio (I) | No (dos sistemas: o 2PC o un patrón *outbox*) | No | No |
-| Integridad / inmutabilidad | Por convención: la aplicación nunca actualiza ni borra; el usuario de BD podría hacerlo (sin RBAC de grano fino fuera de Business Critical, ver `threat-model-v1.md` T-19) | Igual, más permisos de BD separados | Alta (sistemas *append-only*) | Baja-media (depende del destino) |
+| Protección frente a manipulación | **Append-only solo por política de la aplicación**: MapaTI no ofrece ninguna operación que actualice o borre eventos (salvo la purga). Quien tenga las credenciales de Neo4j o acceso de administración a Aura puede modificarlos o borrarlos (sin RBAC de grano fino fuera de Business Critical, ver `threat-model-v1.md` T-19) | Igual, con permisos de BD separados que pueden reducir quién escribe | Alta solo si el destino ofrece retención inmutable de verdad | Baja-media (depende del destino) |
 | Consultas | Cypher por recurso, actor y fecha (con índices) | SQL | Buenas | Pobres sin otra herramienta |
 | Coste | Ninguno adicional (crece el almacenamiento de Aura) | Otra BD que operar | Suscripción | Bajo |
 | Operación | Ninguna nueva | Copias, actualizaciones | Ninguna | Rotación, retención |
@@ -61,7 +61,21 @@ No se auditan las lecturas en V1 (volumen alto, poco valor) salvo las de adminis
 
 **Recomendación (R, decisión D-8): eventos `AuditEvent` en Neo4j, escritos en la misma transacción que el cambio, más una copia en registros estructurados** (stdout del proceso, con retención del alojamiento) para alertas y para los eventos que no tienen transacción (`auth.*`, `authz.denied`).
 
-Por qué: es la única opción que garantiza «hay evento ⇔ el cambio se confirmó», también en escrituras ambiguas (si la transacción se reintenta o se revierte, el evento se reintenta o se revierte con ella), sin nueva infraestructura y respetando la cola global. Evolución: si los requisitos de inmutabilidad o retención crecen, exportar periódicamente (o en tiempo real desde los registros estructurados) a un almacén *append-only* externo; el formato del evento ya es independiente de Neo4j.
+Por qué: es la única opción que garantiza «hay evento ⇔ el cambio se confirmó», también en escrituras ambiguas (si la transacción se reintenta o se revierte, el evento se reintenta o se revierte con ella), sin nueva infraestructura y respetando la cola global.
+
+### 4.1 Garantías y límites (sin exagerar)
+
+| Propiedad | ¿Se garantiza? | Cómo / por qué no |
+|---|---|---|
+| **Misma transacción que el cambio** | Sí | El `CREATE (:AuditEvent …)` va en la misma función de `executeWrite` que la escritura del dominio: o se confirman ambos o ninguno. |
+| **Fallo cerrado** en escrituras del dominio y de cuentas | Sí (por diseño) | Si el evento no se puede escribir, la operación falla (§6). |
+| **Append-only** | **Solo por política de la aplicación** | MapaTI no tiene código que actualice o borre eventos, salvo la purga por retención, que deja su propio evento. No es una propiedad de la base de datos. |
+| **Resistencia a la manipulación** | **No** | Un administrador de Neo4j o de Aura, o cualquiera que obtenga las credenciales del backend, puede crear, modificar o borrar `AuditEvent` con Cypher directo, sin pasar por MapaTI y sin dejar rastro en él. La auditoría registra lo que hace la aplicación; no protege frente al compromiso de la base de datos. |
+| **Completitud frente a escrituras fuera de la API** | No | Cambios hechos con Cypher directo (p. ej. desde la consola de Aura) no generan eventos. Por eso `production-readiness-v1.md` prohíbe modificar producción fuera de la API salvo procedimiento documentado. |
+
+Medidas que **reducen** el riesgo sin eliminarlo: credenciales de Neo4j solo en el gestor de secretos y rotadas; acceso a la consola de Aura mínimo y con MFA; usuario de aplicación sin privilegios de administración si el nivel de Aura lo permite (D-12); snapshots (permiten comparar, no prevenir).
+
+**Evolución prevista** (no incluida en V1): exportar los eventos a un **almacenamiento externo append-only** con retención inmutable, fuera del alcance de las credenciales de Neo4j: en tiempo real desde los registros estructurados o por lotes. Opcionalmente, encadenar los eventos con un hash SHA-256 (biblioteca estándar, no criptografía propia): eso **detecta** modificaciones o huecos, pero **no los impide**, y solo es fiable si los últimos valores se anclan fuera de Neo4j (en el almacén externo). El formato del evento ya es independiente de Neo4j.
 
 Reglas para no contaminar el modelo:
 

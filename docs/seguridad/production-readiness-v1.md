@@ -11,7 +11,7 @@ Convenciones: **H** hecho verificado · **I** inferencia · **R** recomendación
 | Variables de entorno | `config/env.js` exige `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`, `FRONTEND_ORIGIN`; valida `PORT`; nunca imprime valores. `NODE_ENV` se lee pero no cambia nada. | En `NODE_ENV=production`: exigir `FRONTEND_ORIGIN` con `https://`, `AUTH_MODE=required`, configuración OIDC completa, URI `neo4j+s://`; rechazar valores de ejemplo conocidos. | Solo afecta al arranque en producción. |
 | CORS | Un origen exacto (`cors({ origin: env.frontendOrigin })`). | Mantener un origen exacto. Con el diseño de mismo origen (D-5) deja de ser necesario para la aplicación; mantenerlo cerrado. Añadir `credentials: true` solo si se usan orígenes distintos. | Ninguno con mismo origen. |
 | Cabeceras de seguridad | `helmet()` por defecto; `x-powered-by` desactivado. | Mantener. En la API, CSP por defecto de Helmet es suficiente (respuestas JSON). La CSP importante es la del servidor de estáticos (§3). Activar HSTS solo detrás de HTTPS (Helmet lo envía por defecto). | Ninguno. |
-| Limitación de frecuencia | No existe. | Limitador en memoria (correcto con una instancia): por cuenta autenticada (escrituras: p. ej. 60/min; `impact`: 30/min) y por IP para rutas sin sesión (`/auth/*`, `/api/health`). Dependencia candidata `express-rate-limit` o implementación propia mínima (decisión D-10). Respuesta 429 con mensaje fijo y `Retry-After`. | Nuevo código 429 en el contrato (documentar). |
+| Limitación de frecuencia | No existe. | Limitador en memoria (correcto con una instancia): por cuenta autenticada (escrituras: p. ej. 60/min; `impact`: 30/min) y por IP para rutas sin sesión (`/auth/*`, `/api/health`). Con `express-rate-limit` y su almacén en memoria (D-10; correcto con una instancia). Respuesta 429 con mensaje fijo y `Retry-After`. | Nuevo código 429 en el contrato (documentar). |
 | Proxy de confianza | No se configura `trust proxy`. | `app.set('trust proxy', <número de saltos exacto>)` según el alojamiento; nunca `true` sin más. | `req.ip` correcto para limitación y auditoría. |
 | Fuerza bruta | No aplica (no hay inicio de sesión en MapaTI). | Delegada al IdP; limitar `/auth/login` y `/auth/callback` por IP. | — |
 | Límites de peticiones | JSON ≤ 100 kB (H); validadores estrictos; paginación con máximo. | Mantener. Añadir límite de longitud de la URL en el proxy. | Ninguno. |
@@ -33,7 +33,7 @@ Datos de la documentación oficial (consultada 2026-12-07):
 - Cifrado: conexiones siempre cifradas (TLS 1.2/1.3); datos en reposo cifrados por el proveedor de nube (H).
 - Control de acceso de grano fino (RBAC/PBAC/ABAC) listado en Business Critical; en Professional, **NV** si se pueden crear usuarios con roles restringidos.
 
-Nivel actual de la instancia MapaTI-Development: **NV** (el servidor informa `5.27-aura` Enterprise, que no identifica el nivel comercial). Decisión D-12: confirmar el nivel y elegir el de producción.
+Nivel actual de la instancia MapaTI-Development: **NV** (el servidor informa `5.27-aura` Enterprise, que no identifica el nivel comercial). Decisión D-12: **aplazada** hasta definir el entorno de producción y su presupuesto.
 
 | Tema | Recomendación |
 |---|---|
