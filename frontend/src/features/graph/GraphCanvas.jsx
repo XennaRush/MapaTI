@@ -2,6 +2,7 @@ import cytoscape from 'cytoscape';
 import { useEffect, useImperativeHandle, useRef } from 'react';
 
 import { kindLabel, statusLabel } from '../../utils/format.js';
+import { impactRole, roleText } from '../impact/impactModel.js';
 import { CONNECTED_TO, DEPENDS_ON } from './graphModel.js';
 import styles from './graph.module.css';
 
@@ -21,6 +22,12 @@ import styles from './graph.module.css';
  *   «Reorganizar». En las demás expansiones, los nodos nuevos se colocan
  *   alrededor del nodo explorado, sin mover los demás.
  * - Filtros: clase `hidden` (display: none). No altera el grafo.
+ * - Overlay de impacto (`impact`: índice de impactLookup o null): clases
+ *   `impact-analyzed`, `impact-direct`, `impact-indirect` e `impact-none` y
+ *   una línea más en la etiqueta. Su efecto solo cambia esas clases y la
+ *   etiqueta, sobre la misma instancia: no crea ni quita elementos, no toca
+ *   las aristas, no mueve nodos ni ejecuta la distribución. Los nodos que se
+ *   añadan después (al expandir) se clasifican con el mismo índice.
  * - `ref` expone los controles de vista: zoomIn, zoomOut, fit, centerRoot, relayout.
  */
 
@@ -35,6 +42,10 @@ const COLORS = {
   accentSoft: '#e3f4f1',
   dependency: '#2b3f55',
   danger: '#c2412d',
+  dangerSoft: '#fbe9e6',
+  warning: '#a86206',
+  warningSoft: '#fdf1df',
+  analyzed: '#13202d',
 };
 
 export const GRAPH_STYLE = [
@@ -89,6 +100,14 @@ export const GRAPH_STYLE = [
       'target-arrow-shape': 'none',
     },
   },
+  // Overlay de impacto. Además del color: forma (analizado), grosor y tipo de borde, opacidad y texto en la etiqueta.
+  { selector: 'node.impact-none', style: { opacity: 0.45 } },
+  {
+    selector: 'node.impact-analyzed',
+    style: { shape: 'cut-rectangle', 'background-color': COLORS.analyzed, color: '#ffffff', 'border-color': COLORS.danger, 'border-width': 4, 'font-weight': 700 },
+  },
+  { selector: 'node.impact-direct', style: { 'background-color': COLORS.dangerSoft, 'border-color': COLORS.danger, 'border-style': 'solid', 'border-width': 4 } },
+  { selector: 'node.impact-indirect', style: { 'background-color': COLORS.warningSoft, 'border-color': COLORS.warning, 'border-style': 'dotted', 'border-width': 3 } },
   {
     selector: '.selected',
     style: { 'overlay-color': COLORS.accent, 'overlay-opacity': 0.18, 'overlay-padding': 8 },
@@ -110,19 +129,34 @@ export const LAYOUT_OPTIONS = Object.freeze({
   avoidOverlap: true,
 });
 
-/** Etiqueta del nodo: nombre, tipo y estado (y «Raíz»). No depende solo del color. */
-export function nodeLabel(node) {
+/**
+ * Etiqueta del nodo: nombre, tipo y estado (y «Raíz»). Con overlay de
+ * impacto, una línea más con su clasificación («Elemento analizado»,
+ * «Impacto directo · Nivel 1»…). No depende solo del color.
+ */
+export function nodeLabel(node, impact = null) {
   const meta = `${kindLabel(node.kind)} · ${statusLabel(node.status)}`;
-  return node.isRoot ? `${node.name}\n${meta} · Raíz` : `${node.name}\n${meta}`;
+  const label = node.isRoot ? `${node.name}\n${meta} · Raíz` : `${node.name}\n${meta}`;
+  const role = impactRole(impact, node.id);
+  return role && role !== 'none' ? `${label}\n${roleText(role, impact.byId[node.id]?.depth)}` : label;
 }
 
-function nodeClasses(node, { expanded, loading, error }) {
+export const IMPACT_CLASSES = Object.freeze(['impact-analyzed', 'impact-direct', 'impact-indirect', 'impact-none']);
+
+/** Clase del overlay de impacto de un nodo, o null sin overlay. */
+export function impactClass(impact, id) {
+  const role = impactRole(impact, id);
+  return role ? `impact-${role}` : null;
+}
+
+function nodeClasses(node, { expanded, loading, error, impact }) {
   return [
     node.isRoot && 'root',
     node.status === 'inactive' && 'inactive',
     expanded && 'expanded',
     loading && 'loading',
     error && 'error',
+    impactClass(impact, node.id),
   ].filter(Boolean);
 }
 
@@ -162,11 +196,14 @@ function placeAround(cy, anchorId, rootId, ids) {
   });
 }
 
-export function GraphCanvas({ graph, filters, selection, loading, errors, change, onSelect, ref, description }) {
+export function GraphCanvas({ graph, filters, selection, loading, errors, change, onSelect, ref, description, impact = null }) {
   const containerRef = useRef(null);
   const cyRef = useRef(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  // Los efectos de sincronización y de clases leen el overlay vigente sin depender de él.
+  const impactRef = useRef(impact);
+  impactRef.current = impact;
 
   const runLayout = () => {
     const cy = cyRef.current;
@@ -204,7 +241,7 @@ export function GraphCanvas({ graph, filters, selection, loading, errors, change
         if (el.isNode() ? !graph.nodes[el.id()] : !graph.edges[el.id()]) el.remove();
       });
       for (const node of Object.values(graph.nodes)) {
-        const data = { id: node.id, label: nodeLabel(node), name: node.name };
+        const data = { id: node.id, label: nodeLabel(node, impactRef.current), name: node.name };
         const existing = cy.getElementById(node.id);
         if (existing.empty()) cy.add({ group: 'nodes', data, position: { x: 0, y: 0 } });
         else existing.data(data);
@@ -229,7 +266,12 @@ export function GraphCanvas({ graph, filters, selection, loading, errors, change
       cy.nodes().forEach((el) => {
         const node = graph.nodes[el.id()];
         if (!node) return;
-        el.classes(nodeClasses(node, { expanded: graph.expanded[node.id], loading: loading[node.id], error: errors[node.id] }));
+        el.classes(nodeClasses(node, {
+          expanded: graph.expanded[node.id],
+          loading: loading[node.id],
+          error: errors[node.id],
+          impact: impactRef.current,
+        }));
       });
       cy.edges().forEach((el) => {
         el.classes(filters[el.data('type')] ? [] : ['hidden']);
@@ -237,6 +279,24 @@ export function GraphCanvas({ graph, filters, selection, loading, errors, change
       if (selection) cy.getElementById(selection.id).addClass('selected');
     });
   }, [graph, filters, selection, loading, errors]);
+
+  // Overlay de impacto: solo sus clases y la etiqueta de cada nodo, en la instancia actual.
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.batch(() => {
+      cy.nodes().forEach((el) => {
+        const node = graph.nodes[el.id()];
+        if (!node) return;
+        el.removeClass(IMPACT_CLASSES.join(' '));
+        const cls = impactClass(impact, node.id);
+        if (cls) el.addClass(cls);
+        el.data('label', nodeLabel(node, impact));
+      });
+    });
+    // Solo cuando cambia el overlay: los nodos nuevos reciben su clase en los efectos anteriores.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [impact]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => zoomBy(cyRef.current, 1.25),

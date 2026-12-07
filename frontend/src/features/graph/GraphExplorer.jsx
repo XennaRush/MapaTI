@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
 import { Icon } from '../../components/common/Icon.jsx';
@@ -6,7 +6,12 @@ import { Notice } from '../../components/common/Notice.jsx';
 import { ElementStatusBadge } from '../../components/common/StatusBadge.jsx';
 import common from '../../components/common/common.module.css';
 import { kindLabel, statusLabel } from '../../utils/format.js';
+import { isUuid } from '../../utils/uuid.js';
+import { useElement } from '../elements/useElements.js';
+import { classifyLoaded, describeResult, impactLookup, impactRole, roleText } from '../impact/impactModel.js';
+import { useImpactAnalysis } from '../impact/useImpactAnalysis.js';
 import { GraphCanvas } from './GraphCanvas.jsx';
+import { GraphImpactPanel, ImpactLegend } from './GraphImpactPanel.jsx';
 import { CONNECTED_TO, DEPENDS_ON, graphCounts, relationsOf, sortedNodes } from './graphModel.js';
 import { useGraphExplorer } from './useGraphExplorer.js';
 import styles from './graph.module.css';
@@ -16,8 +21,15 @@ import styles from './graph.module.css';
  * información y acciones, una representación HTML accesible (panel de
  * detalle y lista de elementos del mapa). Solo lectura: no crea ni elimina
  * relaciones (eso se hace en el detalle de cada elemento).
+ *
+ * Análisis de impacto (`impactId`, de la URL): el mismo hook y la misma API
+ * que /impact. El overlay se deriva del resultado y de los nodos cargados en
+ * cada render (no se guarda en el estado del mapa): expandir, seleccionar o
+ * filtrar no lo alteran, y los nodos nuevos se clasifican solos. «Limpiar
+ * análisis» quita `impactId` sin tocar el mapa ni hacer peticiones; «Restablecer
+ * mapa» también limpia el análisis.
  */
-export function GraphExplorer({ root }) {
+export function GraphExplorer({ root, impactId = null, onImpactChange = () => {} }) {
   const explorer = useGraphExplorer(root);
   const { graph, selection, loading, errors, filters } = explorer;
   const canvasRef = useRef(null);
@@ -26,6 +38,56 @@ export function GraphExplorer({ root }) {
   const counts = graphCounts(graph);
   const hiddenEdges = (filters[DEPENDS_ON] ? 0 : counts[DEPENDS_ON]) + (filters[CONNECTED_TO] ? 0 : counts[CONNECTED_TO]);
   const rootNode = graph.nodes[graph.rootId];
+
+  // ----- Análisis de impacto
+  const impactValid = impactId !== null && isUuid(impactId);
+  const analyzedId = impactValid ? impactId.toLowerCase() : null;
+  const impact = useImpactAnalysis(analyzedId, { auto: true });
+  // Solo el resultado de la ejecución vigente: ni durante una nueva consulta ni tras un fallo.
+  const current = !impact.running && !impact.failed ? impact.data ?? null : null;
+  const lookup = useMemo(() => impactLookup(current), [current]);
+  const classification = classifyLoaded(current, graph.nodes);
+  // Datos del elemento analizado cuando no está en el mapa (GET /api/elements/:id).
+  const [external, setExternal] = useState(null);
+  const analyzedNode = analyzedId ? graph.nodes[analyzedId] ?? (external?.id === analyzedId ? external : null) : null;
+  const [clearedNote, setClearedNote] = useState('');
+  const analyzedName = analyzedNode?.name ?? 'el elemento';
+
+  let impactAnnouncement = analyzedId ? '' : clearedNote;
+  if (analyzedId && impact.running) impactAnnouncement = `Analizando el impacto de «${analyzedName}»…`;
+  else if (analyzedId && current) {
+    impactAnnouncement = describeResult(current, analyzedName);
+    if (current.analyzed && current.affected.length > 0) {
+      impactAnnouncement += ` En el mapa: ${classification.inMap.length}; fuera del mapa: ${classification.outside.length}.`;
+    }
+  }
+
+  const analyze = (id) => {
+    setClearedNote('');
+    impact.run(id);
+    onImpactChange(id);
+  };
+  const clearImpact = () => {
+    onImpactChange(null);
+    setClearedNote('Análisis de impacto retirado. El mapa conserva sus elementos y relaciones.');
+    panelHeadingRef.current?.focus();
+  };
+  const resetMap = () => {
+    explorer.reset();
+    if (impactId !== null) {
+      onImpactChange(null);
+      setClearedNote('');
+    }
+  };
+  const selectNode = (id) => {
+    focusPanel.current = true;
+    explorer.select({ type: 'node', id });
+  };
+  const impactProps = {
+    lookup,
+    busyId: impact.running ? analyzedId : null,
+    onAnalyze: analyze,
+  };
 
   // Seleccionar desde el panel cambia su contenido: el foco pasa a su encabezado.
   useEffect(() => {
@@ -40,11 +102,16 @@ export function GraphExplorer({ root }) {
     explorer.select(next);
   };
 
-  const description = `Mapa de relaciones de «${rootNode.name}»: ${counts.nodes} ${counts.nodes === 1 ? 'elemento' : 'elementos'} y ${counts.edges} ${counts.edges === 1 ? 'relación' : 'relaciones'} cargados. La lista «Elementos del mapa» ofrece la misma información y acciones con el teclado.`;
+  let description = `Mapa de relaciones de «${rootNode.name}»: ${counts.nodes} ${counts.nodes === 1 ? 'elemento' : 'elementos'} y ${counts.edges} ${counts.edges === 1 ? 'relación' : 'relaciones'} cargados. La lista «Elementos del mapa» ofrece la misma información y acciones con el teclado.`;
+  if (lookup) {
+    description += ` Análisis de impacto de «${analyzedName}» resaltado: ${classification.inMap.length} ${classification.inMap.length === 1 ? 'afectado' : 'afectados'} en el mapa. La sección «Análisis de impacto» lo detalla.`;
+  }
 
   return (
     <div className={styles.explorer}>
       <p role="status" className="visually-hidden" data-testid="graph-announcer">{explorer.announcement}</p>
+      <p role="status" className="visually-hidden" data-testid="impact-announcer">{impactAnnouncement}</p>
+      {analyzedId && !graph.nodes[analyzedId] && <ExternalElement id={analyzedId} onLoad={setExternal} />}
 
       <div className={`${common.card} ${styles.toolbar}`}>
         <div className={styles.toolGroup} role="group" aria-label="Controles del mapa">
@@ -53,7 +120,7 @@ export function GraphExplorer({ root }) {
           <button type="button" className={`${common.button} ${common.buttonSmall}`} onClick={() => canvasRef.current?.fit()}>Ajustar a la vista</button>
           <button type="button" className={`${common.button} ${common.buttonSmall}`} onClick={() => canvasRef.current?.centerRoot()}>Centrar raíz</button>
           <button type="button" className={`${common.button} ${common.buttonSmall}`} onClick={() => canvasRef.current?.relayout()}>Reorganizar</button>
-          <button type="button" className={`${common.button} ${common.buttonSmall}`} onClick={explorer.reset}>Restablecer mapa</button>
+          <button type="button" className={`${common.button} ${common.buttonSmall}`} onClick={resetMap}>Restablecer mapa</button>
         </div>
         <fieldset className={styles.filters}>
           <legend className={styles.filtersLegend}>Relaciones visibles</legend>
@@ -86,8 +153,10 @@ export function GraphExplorer({ root }) {
             change={explorer.change}
             onSelect={explorer.select}
             description={description}
+            impact={lookup}
           />
           <Legend />
+          {lookup && <ImpactLegend />}
           <p className={styles.consistency}>
             El mapa se construye con consultas independientes por elemento: no es una fotografía simultánea de toda la
             infraestructura y puede quedar desactualizado. Usa «Actualizar relaciones» para volver a consultar un elemento.
@@ -99,13 +168,38 @@ export function GraphExplorer({ root }) {
             explorer={explorer}
             headingRef={panelHeadingRef}
             onSelect={selectFromPanel}
+            impact={impactProps}
           />
         </aside>
       </div>
 
-      <NodeList explorer={explorer} />
+      {impactId !== null && (
+        <GraphImpactPanel
+          valid={impactValid}
+          analyzedId={analyzedId}
+          analyzed={analyzedNode}
+          impact={impact}
+          current={current}
+          classification={classification}
+          onSelectNode={selectNode}
+          onRerun={() => impact.run()}
+          onClear={clearImpact}
+        />
+      )}
+
+      <NodeList explorer={explorer} lookup={lookup} />
     </div>
   );
+}
+
+/** Carga el elemento analizado cuando no está en el mapa (para mostrar su nombre, tipo y estado). */
+function ExternalElement({ id, onLoad }) {
+  const query = useElement(id);
+  const { data } = query;
+  useEffect(() => {
+    if (data) onLoad(data);
+  }, [data, onLoad]);
+  return null;
 }
 
 function LegendLine({ type }) {
@@ -167,7 +261,7 @@ function ExpandButton({ explorer, node, compact = false }) {
   );
 }
 
-function SelectionPanel({ explorer, headingRef, onSelect }) {
+function SelectionPanel({ explorer, headingRef, onSelect, impact }) {
   const { graph, selection } = explorer;
   if (!selection) {
     return <p className={styles.muted}>Selecciona un elemento o una relación en el mapa o en la lista.</p>;
@@ -179,14 +273,15 @@ function SelectionPanel({ explorer, headingRef, onSelect }) {
   }
   const node = graph.nodes[selection.id];
   if (!node) return null;
-  return <NodePanel explorer={explorer} node={node} headingRef={headingRef} onSelect={onSelect} />;
+  return <NodePanel explorer={explorer} node={node} headingRef={headingRef} onSelect={onSelect} impact={impact} />;
 }
 
-function NodePanel({ explorer, node, headingRef, onSelect }) {
+function NodePanel({ explorer, node, headingRef, onSelect, impact }) {
   const { graph, filters } = explorer;
   const error = explorer.errors[node.id];
   const relations = relationsOf(graph, node.id);
   const expanded = Boolean(graph.expanded[node.id]);
+  const role = impactRole(impact.lookup, node.id);
   return (
     <div className={styles.panelBody}>
       <h2 ref={headingRef} tabIndex={-1} className={styles.panelTitle}>{node.name}</h2>
@@ -196,6 +291,7 @@ function NodePanel({ explorer, node, headingRef, onSelect }) {
         <dt>Identificador</dt><dd><code className={styles.uuid}>{node.id}</code></dd>
         <dt>Elemento raíz</dt><dd>{node.isRoot ? 'Sí' : 'No'}</dd>
         <dt>Relaciones</dt><dd>{expansionState(explorer, node.id)}</dd>
+        {role && <><dt>Impacto</dt><dd>{roleText(role, impact.lookup.byId[node.id]?.depth)}</dd></>}
       </dl>
       {node.status === 'inactive' && (
         <p className={styles.note}>Inactivo es un estado administrativo: el elemento sigue en el inventario y conserva sus relaciones.</p>
@@ -207,6 +303,7 @@ function NodePanel({ explorer, node, headingRef, onSelect }) {
       )}
       <div className={styles.panelActions}>
         <ExpandButton explorer={explorer} node={node} />
+        <ImpactButton node={node} busy={impact.busyId === node.id} onAnalyze={impact.onAnalyze} />
         <Link to={`/elements/${node.id}`} className={common.button}>Abrir detalle</Link>
       </div>
 
@@ -319,7 +416,27 @@ function EdgePanel({ graph, edge, headingRef, onSelect }) {
   );
 }
 
-function NodeList({ explorer }) {
+/**
+ * «Analizar impacto» del nodo seleccionado (sea o no la raíz). Como
+ * ExpandButton: mientras consulta se marca con aria-disabled y conserva el foco.
+ */
+function ImpactButton({ node, busy, onAnalyze }) {
+  return (
+    <button
+      type="button"
+      className={`${common.button} ${busy ? styles.busy : ''}`}
+      onClick={() => {
+        if (!busy) onAnalyze(node.id);
+      }}
+      aria-disabled={busy || undefined}
+    >
+      <Icon name="impact" size={16} />
+      {busy ? 'Analizando…' : 'Analizar impacto'}
+    </button>
+  );
+}
+
+function NodeList({ explorer, lookup }) {
   const titleId = useId();
   const { graph, selection } = explorer;
   return (
@@ -343,6 +460,12 @@ function NodeList({ explorer }) {
                 <span className={styles.nodeName}>{node.name}{node.isRoot && <span className={styles.rootTag}> · Raíz</span>}</span>
                 <span className={styles.nodeMeta}>
                   {kindLabel(node.kind)} · {statusLabel(node.status)} · {expansionState(explorer, node.id)}
+                  {lookup && (
+                    <span className={styles.impactText}>
+                      <span className="visually-hidden"> · </span>
+                      {roleText(impactRole(lookup, node.id), lookup.byId[node.id]?.depth)}
+                    </span>
+                  )}
                 </span>
               </button>
               <ExpandButton explorer={explorer} node={node} compact />

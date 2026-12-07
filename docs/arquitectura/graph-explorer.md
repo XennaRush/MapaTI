@@ -8,7 +8,8 @@ Es **solo de consulta**: no crea, modifica ni elimina datos. Las relaciones se g
 
 - Ver de forma gráfica qué elementos dependen de cuáles y cuáles están conectados, a partir de uno elegido.
 - Incluye: nodos `Element`; relaciones `DEPENDS_ON` y `CONNECTED_TO`.
-- No incluye: `Incident`, `Technician`, `OCCURRED_ON`, `ASSIGNED_TO`, análisis de impacto, escrituras, expansión global ni recursiva.
+- No incluye: `Incident`, `Technician`, `OCCURRED_ON`, `ASSIGNED_TO`, escrituras, expansión global ni recursiva.
+- El **análisis de impacto** se muestra sobre el mapa como una capa (overlay) con `?impactId=`. No lo calcula el mapa: viene del endpoint del backend. Detalle en `impact-analysis-ui.md`.
 - No hay cambios en el backend, el modelo v0.3, los endpoints ni los contratos.
 
 ## Biblioteca: Cytoscape.js
@@ -24,11 +25,11 @@ Es **solo de consulta**: no crea, modifica ni elimina datos. Las relaciones se g
 
   | Fragmento | Tamaño | Gzip |
   |---|---|---|
-  | `GraphExplorerPage-*.js` (explorador + Cytoscape) | ~469 kB | ~148 kB |
+  | `GraphExplorerPage-*.js` (explorador + Cytoscape + panel de impacto) | ~475 kB | ~150 kB |
   | `GraphExplorerPage-*.css` | ~6 kB | ~2 kB |
-  | `index-*.js` (carga inicial) | ~426 kB | ~131 kB |
+  | `index-*.js` (carga inicial, incluye `/impact`) | ~446 kB | ~136 kB |
 
-  El fragmento inicial no contiene Cytoscape: solo lo importa de forma dinámica, e `index.html` no lo precarga. El Panel y Elementos no lo descargan. El build no da advertencias.
+  El fragmento inicial no contiene Cytoscape: solo lo importa de forma dinámica, e `index.html` no lo precarga. El Panel, Elementos y Análisis de impacto no lo descargan. El build no da advertencias.
 - `npm audit`: 0 vulnerabilidades.
 
 ## Arquitectura
@@ -40,8 +41,9 @@ features/graph/
 ├── useGraphExplorer.js   # estado del explorador (reducer) y expansión con TanStack Query
 ├── GraphCanvas.jsx       # ÚNICO módulo que importa cytoscape
 ├── GraphExplorer.jsx     # barra de herramientas, leyenda, panel de detalle, lista textual
-├── RootPicker.jsx        # selector del elemento raíz
-├── GraphExplorerPage.jsx # página: rootId en la URL, carga de la raíz, errores
+├── RootPicker.jsx        # selector del elemento raíz (usa features/elements/ElementSearchPicker)
+├── GraphImpactPanel.jsx  # sección «Análisis de impacto» y leyenda del overlay (impact-analysis-ui.md)
+├── GraphExplorerPage.jsx # página: rootId e impactId en la URL, carga de la raíz, errores
 └── graph.module.css
 ```
 
@@ -57,6 +59,7 @@ Todo pasa por el cliente HTTP central (`services/api/client.js`), con la validac
 | `GET /api/elements/:id` | Carga de la raíz indicada en `?rootId=`. |
 | `GET /api/elements/:id/dependencies` | `{ elementId, dependsOn[], dependents[] }`. |
 | `GET /api/elements/:id/connections` | `{ elementId, connections[] }`. |
+| `GET /api/elements/:id/impact` | Solo con análisis de impacto (`impactId`); ver `impact-analysis-ui.md`. |
 
 Cada vecino trae `{ id, name, kind, status }`. El explorador no muestra otras propiedades.
 
@@ -79,7 +82,7 @@ GraphEdge = { id, type, source, target, directed }
 - `DEPENDS_ON` va **del elemento dependiente al requerido** (regla 1 de CLAUDE.md): flecha en el destino, leyenda «Depende de».
 - La dirección nunca se invierte para dibujar. El panel lo explica: «A depende de B», con Dependiente y Requerido.
 - `CONNECTED_TO` no tiene dirección: sin flechas, línea discontinua, leyenda «Conectado con». El panel usa lenguaje bidireccional («A y B están conectados»).
-- El mapa **no calcula impacto**: no recorre relaciones por su cuenta ni trata `CONNECTED_TO` como dependencia.
+- El mapa **no calcula impacto**: no recorre relaciones por su cuenta ni trata `CONNECTED_TO` como dependencia. El overlay de impacto solo resalta, por UUID, lo que devuelve el endpoint.
 
 ## Expansión progresiva
 
@@ -102,7 +105,7 @@ GraphEdge = { id, type, source, target, directed }
 - «Explorar» reutiliza la vecindad en caché (`staleTime: Infinity`), por ejemplo tras «Restablecer mapa».
 - «Actualizar relaciones» vuelve a consultar (`staleTime: 0`).
 - La caché dura **lo que la sesión del explorador**: se borra al desmontarlo (al salir de la página o al cambiar de raíz). Así, un mapa nuevo no muestra vecindades consultadas antes de cambios hechos en otra pantalla. Las mutaciones de la gestión de relaciones no se modificaron.
-- Esa limpieza elimina **solo** las consultas `['graph', 'neighborhood', …]` (`removeQueries({ queryKey: ['graph'] })`). Las de salud, elementos (listados y detalle) y la gestión de relaciones se conservan.
+- Esa limpieza elimina **solo** las consultas `['graph', 'neighborhood', …]` (`removeQueries({ queryKey: ['graph'] })`). Las de salud, elementos (listados y detalle), la gestión de relaciones y el análisis de impacto (`['impact', id]`) se conservan.
 
 ## Distribución
 
@@ -122,6 +125,7 @@ GraphEdge = { id, type, source, target, directed }
   - **relación:** tipo, elementos implicados y significado.
 - «Cambiar elemento raíz» vuelve al selector.
 - Desde el detalle de un elemento, «Explorar en mapa» abre `/relationships?rootId=<id>`.
+- **Análisis de impacto:** el panel de un nodo ofrece «Analizar impacto». El resultado se resalta en el mapa (`impactId` en la URL) y se detalla en la sección «Análisis de impacto». «Limpiar análisis» lo retira sin tocar el mapa. «Restablecer mapa» también lo limpia. Ver `impact-analysis-ui.md`.
 
 ## Accesibilidad
 
@@ -130,7 +134,7 @@ GraphEdge = { id, type, source, target, directed }
 - Las relaciones se leen como texto en el panel («Depende de», «Dependen de este elemento», «Conectado con»), con botones para seleccionar el vecino o la relación.
 - **Región viva** (`role="status"`): anuncia los elementos y relaciones nuevos, las relaciones que ya no existen, los errores y el restablecimiento.
 - **Foco:** al seleccionar desde el panel, el foco pasa al encabezado del panel. Al seleccionar desde la lista, se queda en la lista. «Explorar», «Actualizar» y «Reintentar» son el mismo botón con distinto texto. Mientras consulta («Consultando…») se marca con `aria-disabled`, no con `disabled`, porque un botón deshabilitado pierde el foco (regla de corrección del foco de HTML). Así no se desmonta, conserva el foco e ignora los clics hasta terminar.
-- Nada depende solo del color: la etiqueta del nodo incluye el tipo, el estado y «Raíz», y los tipos de relación se distinguen por línea y flecha.
+- Nada depende solo del color: la etiqueta del nodo incluye el tipo, el estado y «Raíz», y los tipos de relación se distinguen por línea y flecha. Con el overlay de impacto, la etiqueta añade la clasificación («Elemento analizado», «Impacto directo · Nivel 1»…) y la forma y el borde cambian (ver `impact-analysis-ui.md`).
 
 ## Consistencia
 
@@ -170,7 +174,7 @@ Además se hizo una comprobación manual en un navegador (Edge headless, build d
 - Sin búsqueda dentro del mapa, sin exportar imagen y sin guardar el mapa. Restablecer y cambiar de raíz descartan lo explorado.
 - Las vecindades pueden quedar desactualizadas durante la sesión (ver «Consistencia»).
 - jsdom no tiene canvas: las pruebas usan Cytoscape real en modo headless (modelo, estilos, eventos y distribución) y no comprueban el dibujo. Tras una carga diferida, el efecto que crea la instancia puede ejecutarse después de mostrar el contenedor: las pruebas esperan a la instancia viva (`mapReady`), no solo al `<div>`.
-- El análisis de impacto (`/impact`) sigue sin interfaz. El mapa no lo sustituye.
+- El overlay de impacto no dibuja los afectados que no están cargados: se listan aparte (ver `impact-analysis-ui.md`).
 
 ## Pruebas
 
@@ -181,6 +185,7 @@ Además se hizo una comprobación manual en un navegador (Edge headless, build d
 | `useGraphExplorer.test.jsx` | Concurrencia y restablecimiento a nivel del hook, con cada petición retenida en una promesa controlada (sin temporizadores):<br>• **A:** restablecer durante una expansión; las respuestas antiguas no devuelven nodos ni relaciones.<br>• **A bis:** restablecer justo cuando la consulta ya terminó y aún no se incorporó.<br>• **B:** nueva expansión del mismo nodo tras restablecer; la primera no libera el bloqueo de la segunda, una tercera se ignora sin peticiones y la segunda da el resultado correcto.<br>• **C:** dos nodos distintos a la vez, con llegada en orden inverso. |
 | `GraphLifecycle.test.jsx` | Cytoscape:<br>• una instancia por montaje;<br>• `destroy()` una vez y sin oyentes al desmontar;<br>• desmontaje y remontaje, cambio de raíz y desmontaje de la aplicación;<br>• React StrictMode: dos montajes, una instancia viva y el mapa operativo.<br><br>Caché: al desmontar desaparecen solo las consultas `['graph', …]`; salud, listado y detalle de elementos y relaciones se conservan (los mismos objetos). |
 | `GraphSynthetic.test.jsx` | Grafos sintéticos de 25, 50, 100 y 200 elementos (ver «Rendimiento»). |
+| `GraphImpact.test.jsx` | Overlay de impacto, URL (`rootId`, `impactId`) y convivencia con expansiones, restablecer, desmontaje y StrictMode (ver `impact-analysis-ui.md`). |
 
 Los mocks están **solo en las pruebas**: `fetch` simulado (`test/utils.jsx`) y `vi.mock('cytoscape')`, que crea la instancia real en modo headless. `renderApp(path, { strict: true })` monta la aplicación en StrictMode.
 

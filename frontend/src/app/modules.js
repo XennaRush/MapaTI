@@ -34,8 +34,8 @@ export const MODULES = Object.freeze([
     path: '/impact',
     label: 'Análisis de impacto',
     icon: 'impact',
-    available: false,
-    summary: 'Elementos que dependen, directa o indirectamente, de un elemento que falla.',
+    available: true,
+    summary: 'Elementos que dependen, directa o indirectamente, de un elemento que falla: resultado en listas y resaltado en el mapa de relaciones.',
     apiDoc: 'docs/arquitectura/api-impacto.md',
   },
   {
