@@ -84,9 +84,11 @@ describe('Panel', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('no muestra conteos ni estadísticas: el backend no los ofrece', async () => {
+  it('accesos rápidos a los cinco módulos restantes, todos disponibles', async () => {
     renderApp('/');
     await screen.findByText('mapati-backend');
+    const quick = screen.getByRole('navigation', { name: 'Accesos rápidos' });
+    expect(within(quick).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/elements', '/relationships', '/impact', '/incidents', '/technicians']);
     for (const m of MODULES.filter((x) => x.key !== 'dashboard')) {
       expect(screen.getByText(m.summary)).toBeInTheDocument();
     }

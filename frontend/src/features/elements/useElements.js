@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useApiClient } from '../../services/api/ApiClientContext.jsx';
+import { invalidateDashboard } from '../dashboard/dashboardKeys.js';
 import { changeElementStatus, createElement, getElement, listElements, updateElement } from '../../services/api/elements.js';
 
 export const elementKeys = Object.freeze({
@@ -55,6 +56,7 @@ function refreshAfterUncertainError(queryClient, error, id) {
   if (error?.ambiguous || error?.status === 404 || error?.status === 409) {
     if (id) queryClient.invalidateQueries({ queryKey: elementKeys.detail(id) });
     queryClient.invalidateQueries({ queryKey: elementKeys.lists });
+    invalidateDashboard(queryClient);
   }
 }
 
@@ -64,6 +66,8 @@ function storeElement(queryClient, element) {
   // Los listados de relaciones de otros elementos y los incidentes muestran su nombre, tipo y estado.
   queryClient.invalidateQueries({ queryKey: RELATIONSHIPS_KEY });
   queryClient.invalidateQueries({ queryKey: INCIDENTS_KEY });
+  // Conteos del panel (total, activos, inactivos, por tipo; nombres en recientes).
+  invalidateDashboard(queryClient);
 }
 
 /** POST /api/elements. */

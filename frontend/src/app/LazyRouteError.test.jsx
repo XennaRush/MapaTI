@@ -39,7 +39,7 @@ describe('Error al cargar una ruta diferida', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const user = userEvent.setup();
     renderApp('/', { routes: { '*': createElementsBackend([]).handler } });
-    await screen.findByRole('heading', { level: 1, name: 'Panel de MapaTI' });
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' });
     await user.click(within(screen.getByRole('navigation', { name: 'Navegación principal' })).getByRole('link', { name: /^Incidentes/ }));
     expect(await screen.findByText('No se pudo cargar esta sección')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Navegación principal' })).toBeInTheDocument();

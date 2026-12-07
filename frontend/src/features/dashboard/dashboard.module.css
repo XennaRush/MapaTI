@@ -105,3 +105,222 @@ a.moduleCard:hover {
   font-size: var(--text-xs);
   color: var(--color-text-subtle);
 }
+
+/* ---------- Panel operativo */
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.generatedAt {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.block {
+  margin-bottom: var(--space-8);
+}
+
+.metricGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 600px) {
+  .metricGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.metric {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: inherit;
+}
+
+a.metricLink:hover {
+  text-decoration: none;
+  border-color: var(--color-accent);
+}
+
+.metricLabel {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.metricValue {
+  font-size: 1.75rem;
+  font-weight: 650;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.metricWarning {
+  color: var(--color-warning);
+}
+
+.metricHint {
+  font-size: var(--text-xs);
+  color: var(--color-text-subtle);
+}
+
+.kindList {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.kindChip {
+  display: inline-flex;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+  color: inherit;
+}
+
+.kindChip:hover {
+  text-decoration: none;
+  border-color: var(--color-accent);
+}
+
+.twoColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.panel {
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.panel > * {
+  align-self: stretch;
+}
+
+.panel > a {
+  align-self: flex-start;
+}
+
+.panelTitle {
+  font-size: var(--text-md);
+  font-weight: 600;
+  margin: 0;
+}
+
+.panelNote,
+.panelEmpty {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.barList,
+.rankList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.barRow {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) 6.5rem;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.barTrack {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--color-neutral-soft);
+  overflow: hidden;
+}
+
+.barFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.sev_low { background: var(--color-neutral); }
+.sev_medium { background: var(--color-accent); }
+.sev_high { background: var(--color-warning); }
+.sev_critical { background: var(--color-danger); }
+
+.barValue {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.barPercent {
+  color: var(--color-text-subtle);
+}
+
+.rankRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.rankValue {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.table td:first-child {
+  white-space: normal;
+  min-width: 12rem;
+}
+
+.table th {
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.muted {
+  color: var(--color-text-subtle);
+}

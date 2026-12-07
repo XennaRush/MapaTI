@@ -11,6 +11,7 @@ import {
   unassignTechnician,
   updateIncident,
 } from '../../services/api/incidents.js';
+import { invalidateDashboard } from '../dashboard/dashboardKeys.js';
 
 /**
  * Claves de TanStack Query de incidentes. Separadas de Elements
@@ -54,18 +55,21 @@ export function useIncident(id) {
  *   no ser el real, así que se invalidan el detalle y los listados para
  *   volver a leerlos. No hay actualizaciones optimistas: el backend decide.
  * - Nunca se reintentan automáticamente (valor por defecto de las mutaciones).
+ * - En ambos casos se invalida también el resumen del panel operativo.
  */
 
 function refreshAfterUncertainError(queryClient, error, id) {
   if (error?.ambiguous || error?.status === 404 || error?.status === 409) {
     if (id) queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id) });
     queryClient.invalidateQueries({ queryKey: incidentKeys.lists });
+    invalidateDashboard(queryClient);
   }
 }
 
 function storeIncident(queryClient, incident) {
   queryClient.setQueryData(incidentKeys.detail(incident.id), incident);
   queryClient.invalidateQueries({ queryKey: incidentKeys.lists });
+  invalidateDashboard(queryClient);
 }
 
 function useIncidentMutation(mutationFn, { onSuccess } = {}) {
@@ -103,5 +107,6 @@ export const useDeleteIncident = () => useIncidentMutation((client, { id }) => d
   onSuccess: (queryClient, _data, { id }) => {
     queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id), exact: true, refetchType: 'none' });
     queryClient.invalidateQueries({ queryKey: incidentKeys.lists });
+    invalidateDashboard(queryClient);
   },
 });

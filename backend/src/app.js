@@ -5,11 +5,13 @@ import { env } from './config/env.js';
 import { getDatabaseName, getDriver } from './config/neo4j.js';
 import { writeQueue } from './infrastructure/write-queue.js';
 import healthRoutes from './routes/health.routes.js';
+import { createDashboardRouter } from './routes/dashboard.routes.js';
 import { createElementsRouter } from './routes/elements.routes.js';
 import { createImpactRouter } from './routes/impact.routes.js';
 import { createElementIncidentsRouter, createIncidentsRouter } from './routes/incidents.routes.js';
 import { createRelationshipsRouter } from './routes/relationships.routes.js';
 import { createTechniciansRouter } from './routes/technicians.routes.js';
+import { createDashboardService } from './services/dashboard.service.js';
 import { createElementService } from './services/element.service.js';
 import { createImpactService } from './services/impact.service.js';
 import { createIncidentService } from './services/incident.service.js';
@@ -27,6 +29,8 @@ const incidentService = createIncidentService({ openSession, writeQueue });
 const technicianService = createTechnicianService({ openSession, writeQueue });
 // El análisis de impacto es una lectura (modelo v0.3, 7.8): no recibe la cola de escritura.
 const impactService = createImpactService({ openSession });
+// El panel operativo también es solo lectura: sin cola de escritura.
+const dashboardService = createDashboardService({ openSession });
 
 const app = express();
 
@@ -42,6 +46,7 @@ app.use('/api/elements', createElementIncidentsRouter(incidentService));
 app.use('/api/elements', createImpactRouter(impactService));
 app.use('/api/incidents', createIncidentsRouter(incidentService));
 app.use('/api/technicians', createTechniciansRouter(technicianService));
+app.use('/api/dashboard', createDashboardRouter(dashboardService));
 
 app.use(notFoundHandler);
 app.use(errorHandler);

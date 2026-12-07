@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useApiClient } from '../../services/api/ApiClientContext.jsx';
+import { invalidateDashboard } from '../dashboard/dashboardKeys.js';
 import {
   changeTechnicianActive,
   createTechnician,
@@ -90,6 +91,7 @@ function refreshAfterUncertainError(queryClient, error, id) {
     if (id) queryClient.invalidateQueries({ queryKey: technicianKeys.detail(id) });
     queryClient.invalidateQueries({ queryKey: technicianKeys.lists });
     if (error?.ambiguous && id) queryClient.invalidateQueries({ queryKey: INCIDENTS_KEY });
+    invalidateDashboard(queryClient);
   }
 }
 
@@ -97,6 +99,8 @@ function storeTechnician(queryClient, technician, { incidents }) {
   queryClient.setQueryData(technicianKeys.detail(technician.id), technician);
   queryClient.invalidateQueries({ queryKey: technicianKeys.lists });
   if (incidents) queryClient.invalidateQueries({ queryKey: INCIDENTS_KEY });
+  // Conteos del panel (activos, inactivos; nombres en la carga y en recientes).
+  invalidateDashboard(queryClient);
 }
 
 function useTechnicianMutation(mutationFn, { incidents }) {

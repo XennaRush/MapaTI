@@ -48,8 +48,11 @@ export const INCIDENT_MESSAGES = Object.freeze({
 });
 const M = INCIDENT_MESSAGES;
 
-/** Estados que admiten edición y cambios de asignación (6.10, 6.11). */
-const ACTIVE_STATUSES = Object.freeze(['open', 'in_progress']);
+/**
+ * Estados que admiten edición y cambios de asignación (6.10, 6.11). Son
+ * también los incidentes «activos» del panel operativo (dashboard.service.js).
+ */
+export const ACTIVE_STATUSES = Object.freeze(['open', 'in_progress']);
 
 /**
  * Transiciones permitidas (6.10): las únicas válidas. Sin retrocesos, saltos,

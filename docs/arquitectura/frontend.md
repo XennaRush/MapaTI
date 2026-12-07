@@ -2,7 +2,7 @@
 
 Interfaz web de MapaTI (`frontend/`). Consume la API REST del backend. No accede a Neo4j, no conoce credenciales y no guarda estado propio fuera del navegador.
 
-**Estado:** están disponibles el **Panel** (estado del backend y de Neo4j), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación), la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja) el módulo **Relaciones**: el **explorador gráfico** de la infraestructura (Infrastructure Graph Explorer V1, solo consulta, expansión progresiva desde un elemento raíz; detalle en `graph-explorer.md`) el **Análisis de impacto** (pantalla `/impact` y resaltado sobre el mapa; detalle en `impact-analysis-ui.md`) la **gestión de incidentes** (inventario, registro, detalle, edición, ciclo de vida, eliminación y asignación de técnicos activos; detalle en `incidents-ui.md`) y la **administración de técnicos** (listado, registro, detalle, edición, desactivación y reactivación; detalle en `technicians-ui.md`). Los seis módulos están disponibles.
+**Estado:** están disponibles el **Dashboard** (panel operativo: métricas de `GET /api/dashboard/summary` y estado del backend y de Neo4j; ver «Panel operativo»), la **gestión de elementos** (inventario con búsqueda, filtros, orden y paginación; registro; detalle con edición; desactivación y reactivación), la **gestión de relaciones desde el detalle de cada elemento** (dependencias `DEPENDS_ON` y conexiones `CONNECTED_TO`: consulta, alta y baja) el módulo **Relaciones**: el **explorador gráfico** de la infraestructura (Infrastructure Graph Explorer V1, solo consulta, expansión progresiva desde un elemento raíz; detalle en `graph-explorer.md`) el **Análisis de impacto** (pantalla `/impact` y resaltado sobre el mapa; detalle en `impact-analysis-ui.md`) la **gestión de incidentes** (inventario, registro, detalle, edición, ciclo de vida, eliminación y asignación de técnicos activos; detalle en `incidents-ui.md`) y la **administración de técnicos** (listado, registro, detalle, edición, desactivación y reactivación; detalle en `technicians-ui.md`). Los seis módulos están disponibles.
 
 ## Tecnologías
 
@@ -39,7 +39,7 @@ frontend/
     │   ├── layout/           # AppLayout, Sidebar, Topbar
     │   └── common/           # Icon, StatusBadge, Pagination, ViewStates, Notice, Dialog, ConfirmDialog; form.module.css
     ├── features/
-    │   ├── dashboard/        # DashboardPage, useHealth
+    │   ├── dashboard/        # DashboardPage, useHealth, useDashboardSummary, dashboardKeys (clave e invalidación)
     │   ├── elements/         # ElementsPage, ElementsFilters, ElementsTable, ElementDetailPage, ElementCreatePage,
     │   │                     # ElementForm, elementForm, listParams, useElements, useElementStatusAction,
     │   │                     # ElementSearchPicker (selector paginado compartido)
@@ -70,7 +70,7 @@ Cada funcionalidad vive en `features/<nombre>/`, con sus componentes, hooks y es
 
 | Ruta | Pantalla | API |
 |---|---|---|
-| `/` | Panel: estado del backend y de Neo4j y resumen de módulos | `GET /api/health`, `GET /api/health/neo4j` |
+| `/` | Dashboard (panel operativo): métricas, carga de técnicos, incidentes recientes, estado del backend y de Neo4j y accesos rápidos | `GET /api/dashboard/summary`, `GET /api/health`, `GET /api/health/neo4j` |
 | `/elements` | Inventario de elementos, con acciones por fila | `GET /api/elements`; `POST /api/elements/:id/deactivate` \| `reactivate` |
 | `/elements/new` | Registro de un elemento | `POST /api/elements` |
 | `/elements/:id` | Detalle de un elemento con modo edición, ciclo de vida y área «Relaciones» | `GET /api/elements/:id`, `PATCH /api/elements/:id`, `POST /api/elements/:id/deactivate` \| `reactivate`; `GET`, `POST` y `DELETE` de `/api/elements/:id/dependencies` y `/connections`; `GET /api/elements` (selector) |
@@ -114,7 +114,7 @@ La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/h
 
 ## Contratos consumidos
 
-El backend es la autoridad. `src/services/api/contracts.js` reproduce los catálogos y límites de `backend/src/validation/element.validation.js`, y `contracts.test.js` los compara con las constantes del backend: si el backend cambia, la prueba falla. Los catálogos y límites de incidentes (`INCIDENT_*`) se comparan igual en `services/api/incidents.test.js`, y los de técnicos (`TECHNICIAN_*`) en `services/api/technicians.test.js`. Referencias completas: `api-elementos.md`, `api-relaciones.md`, `api-incidentes.md`, `api-tecnicos.md` y `api-impacto.md`.
+El backend es la autoridad. `src/services/api/contracts.js` reproduce los catálogos y límites de `backend/src/validation/element.validation.js`, y `contracts.test.js` los compara con las constantes del backend: si el backend cambia, la prueba falla. Los catálogos y límites de incidentes (`INCIDENT_*`) se comparan igual en `services/api/incidents.test.js`, y los de técnicos (`TECHNICIAN_*`) en `services/api/technicians.test.js`. Referencias completas: `api-elementos.md`, `api-relaciones.md`, `api-incidentes.md`, `api-tecnicos.md`, `api-impacto.md` y `api-dashboard.md`.
 
 ### `GET /api/health`
 
@@ -245,7 +245,7 @@ No se ha modificado el backend: no había bloqueo de integración.
 
 ## Estado remoto
 
-TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]`, `['relationships', 'connections', id]`, `['graph', 'neighborhood', id]` (explorador gráfico; dura lo que la sesión del explorador, ver `graph-explorer.md`) `['impact', id]` (análisis de impacto: bajo demanda, sin reintentos, separado de las demás; ver `impact-analysis-ui.md`), `['incidents', 'list', params]`, `['incidents', 'detail', id]` (ver `incidents-ui.md`), `['technicians', 'list', params]` y `['technicians', 'detail', id]` (administración de técnicos y, con `active: true`, selector de asignación de los incidentes; ver `technicians-ui.md`). Editar, desactivar o reactivar un técnico invalida también `['incidents']`. Las escrituras de elementos invalidan también `['incidents']`, porque cada incidente muestra el nombre, el tipo y el estado de su elemento. La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
+TanStack Query, con claves `['health', 'backend' | 'neo4j']`, `['dashboard', 'summary']` (panel operativo; ver «Panel operativo»), `['elements', 'list', params]`, `['elements', 'detail', id]`, `['relationships', 'dependencies', id]`, `['relationships', 'connections', id]`, `['graph', 'neighborhood', id]` (explorador gráfico; dura lo que la sesión del explorador, ver `graph-explorer.md`) `['impact', id]` (análisis de impacto: bajo demanda, sin reintentos, separado de las demás; ver `impact-analysis-ui.md`), `['incidents', 'list', params]`, `['incidents', 'detail', id]` (ver `incidents-ui.md`), `['technicians', 'list', params]` y `['technicians', 'detail', id]` (administración de técnicos y, con `active: true`, selector de asignación de los incidentes; ver `technicians-ui.md`). Editar, desactivar o reactivar un técnico invalida también `['incidents']`. Las escrituras de elementos invalidan también `['incidents']`, porque cada incidente muestra el nombre, el tipo y el estado de su elemento. La búsqueda de candidatos del selector de relaciones es un listado de elementos (`['elements', 'list', params]`) y comparte su invalidación.
 
 ### Consultas
 
@@ -313,6 +313,36 @@ La semántica del backend no cambia: la interfaz no puede saber cuándo termina 
   - acciones de fila con nombre accesible completo («Desactivar SRV-WEB-01»).
 - **Formularios y diálogos:** mismos controles, bordes y colores que la barra de filtros. El formulario usa dos columnas en escritorio y una por debajo de 720 px; el diálogo se ajusta al ancho disponible.
 - **Animaciones:** solo el brillo de los esqueletos de carga, sin degradados decorativos.
+
+## Panel operativo
+
+Página de inicio (`/`, `features/dashboard/DashboardPage.jsx`), título «Dashboard». Contrato del endpoint en `api-dashboard.md`.
+
+### Datos
+
+- `GET /api/dashboard/summary` (`services/api/dashboard.js`): una petición por carga. Se comprueba la forma completa de la respuesta (catálogos completos, enteros no negativos, referencias `{ id, name }` o `null`); una respuesta 2xx distinta es un error. Se conservan solo las propiedades del contrato: un `email` u otra propiedad inesperada se descarta.
+- Las tarjetas de estado reutilizan `useBackendHealth` y `useNeo4jHealth` (las mismas consultas que la barra superior, sin duplicar peticiones).
+
+### Secciones
+
+- **Encabezado:** título, descripción, fecha de generación del resumen y botón «Actualizar» (vuelve a pedir el resumen y la salud; desactivado y «Actualizando…» mientras tanto).
+- **Infraestructura:** elementos (total, activos, inactivos) y técnicos (total, activos, inactivos), y los tipos con al menos un elemento. Enlaces: `/elements`, `/elements?status=active|inactive`, `/elements?kind=<tipo>`, `/technicians`, `/technicians?active=true|false`.
+- **Incidentes:** abiertos (`/incidents?status=open`), en curso (`/incidents?status=in_progress`), activos y activos sin técnico (sin enlace: el listado no tiene esos filtros). Distribución por gravedad con barras CSS decorativas (`aria-hidden`) y la cifra y el porcentaje en texto; cada gravedad enlaza a `/incidents?severity=<valor>`. Carga de técnicos: hasta 5, enlace a `/technicians/:id`, «Inactivo» señalado, y un mensaje si nadie tiene incidentes activos.
+- **Incidentes recientes:** tabla con enlaces al incidente, al elemento y al técnico («Sin asignar» si no hay).
+- **Estado del sistema** (backend y Neo4j) y **Accesos rápidos** a los cinco módulos restantes.
+
+### Estados
+
+- Carga: esqueleto con `role="status"`.
+- Error sin datos: `ErrorState` con «Reintentar». Error al actualizar con datos: se conservan los datos anteriores con un aviso.
+- Grafo vacío (sin elementos, incidentes ni técnicos): estado vacío con «Nuevo elemento» y «Nuevo técnico».
+- Disponibilidad parcial: el resumen y la salud son consultas independientes; si una falla, el resto se muestra.
+
+### Caché
+
+- Clave `['dashboard', 'summary']` (`dashboardKeys.js`), con la política global (`staleTime` 30 s, sin recarga al volver a la ventana, reintento único de errores transitorios). Sin sondeo periódico.
+- `invalidateDashboard(queryClient)` se llama en las mutaciones de Elements (crear, editar, desactivar, reactivar), Incidents (crear, editar, iniciar, resolver, cerrar, eliminar, asignar, reasignar, desasignar) y Technicians (crear, editar, desactivar, reactivar), tanto al confirmarse como ante un resultado incierto (404, 409 o escritura ambigua). Las relaciones (`DEPENDS_ON`, `CONNECTED_TO`) no afectan a las métricas y no lo invalidan. Si el panel no está en pantalla, no se hace ninguna petición hasta abrirlo.
+- `dashboardKeys.js` no depende de React ni del panel, para que los fragmentos diferidos de Incidentes y Técnicos lo importen sin arrastrar el panel.
 
 ## Gestión de elementos
 
@@ -469,14 +499,14 @@ Build de producción:
 
 | Fragmento | Tamaño | Gzip | Se descarga |
 |---|---|---|---|
-| `index-*.js` | 448,85 kB | 137,20 kB | Siempre (493,11 kB / 147,79 kB antes de diferir Incidentes) |
-| `index-*.css` | 29,66 kB | 6,08 kB | Siempre |
-| `IncidentsRoutes-*.js` + `.css` | 45,87 kB + 5,14 kB | 12,86 kB + 1,36 kB | Al abrir Incidentes |
-| `TechniciansRoutes-*.js` | 22,81 kB | 7,17 kB | Al abrir Técnicos |
-| `useTechnicians-*.js` | 2,81 kB | 1,14 kB | Al abrir Incidentes o Técnicos |
-| `GraphExplorerPage-*.js` + `.css` | 474,95 kB + 6,29 kB | 150,04 kB + 1,65 kB | Al abrir el mapa |
+| `index-*.js` | 460,09 kB | 139,98 kB | Siempre (448,85 kB / 137,20 kB antes del panel operativo; 493,11 kB / 147,79 kB antes de diferir Incidentes) |
+| `index-*.css` | 33,08 kB | 6,67 kB | Siempre (29,66 kB / 6,08 kB antes del panel operativo) |
+| `IncidentsRoutes-*.js` + `.css` | 45,66 kB + 5,14 kB | 12,83 kB + 1,36 kB | Al abrir Incidentes |
+| `TechniciansRoutes-*.js` | 22,81 kB | 7,16 kB | Al abrir Técnicos |
+| `useTechnicians-*.js` | 2,83 kB | 1,15 kB | Al abrir Incidentes o Técnicos |
+| `GraphExplorerPage-*.js` + `.css` | 474,95 kB + 6,29 kB | 150,07 kB + 1,65 kB | Al abrir el mapa |
 
-Sin `manualChunks` ni dependencias añadidas, y sin advertencias del build. Detalle en `incidents-ui.md` («Carga diferida y rendimiento»), `technicians-ui.md` («Carga diferida») y `graph-explorer.md`.
+Sin `manualChunks` ni dependencias añadidas, y sin advertencias del build. El panel operativo es la página de inicio y va en el fragmento inicial (+11,2 kB, +2,8 kB gzip): no usa bibliotecas de gráficos y no importa los módulos diferidos (las etiquetas de gravedad y estado de incidentes están en `utils/format.js`). Detalle en `incidents-ui.md` («Carga diferida y rendimiento»), `technicians-ui.md` («Carga diferida») y `graph-explorer.md`.
 
 `dist/` es estático. Para servirlo en producción hace falta un servidor que devuelva `index.html` en cualquier ruta (enrutado del lado del cliente).
 
@@ -514,7 +544,8 @@ npm run test:watch
 | `services/api/incidents.test.js`, `features/incidents/incidentModel.test.js`, `IncidentsPage.test.jsx`, `IncidentDetail.test.jsx` | Incidentes: contratos frente al backend, las 10 operaciones, errores 400/404/409/413/503/500, ambigüedad, cancelación; modelo puro con cuerpos y parámetros aceptados por la validación real; inventario, registro, detalle, edición, ciclo de vida, eliminación, asignación, integración con elementos, impacto y mapa, StrictMode y teclado. Backend simulado con la validación real (`test/incidentsBackend.js`). Detalle en `incidents-ui.md`. |
 | `app/IncidentsLazy.test.jsx`, `app/LazyRouteStates.test.jsx`, `app/LazyRouteError.test.jsx` | Carga diferida de Incidentes y estados de las rutas diferidas: qué secciones no lo cargan, carga única para sus tres rutas, rutas por URL, proveedores únicos, estado de carga, error de descarga y cambios sin guardar. Detalle en `incidents-ui.md`. |
 | `services/api/technicians.test.js`, `features/technicians/technicianModel.test.js`, `Technicians.test.jsx`, `app/TechniciansLazy.test.jsx` | Técnicos: contratos, las 6 operaciones y sus errores; modelo puro (patrón de email igual al del backend, cuerpos y URL aceptados por la validación real); listado, registro, detalle, edición, ciclo de vida, integración con el selector de Incidentes, StrictMode y carga diferida. Detalle en `technicians-ui.md`. |
-| `app/App.test.jsx` | Navegación (seis módulos disponibles), enlace activo, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; política de reintentos. |
+| `app/App.test.jsx` | Navegación (seis módulos disponibles), enlace activo, 404 de ruta, barra superior; panel con Neo4j conectado, 503, backend detenido y sin configuración; accesos rápidos; política de reintentos. |
+| `features/dashboard/DashboardPage.test.jsx`, `dashboardInvalidation.test.jsx` | Panel operativo: encabezado, cifras y enlaces (solo filtros reales), distribución por gravedad con texto accesible, carga de técnicos (vacía e inactivos), recientes con enlaces, navegación; carga, vacío, error y reintento, forma inválida, disponibilidad parcial, una sola petición, «Actualizar», actualización fallida con datos conservados, propiedades fuera del contrato descartadas. Invalidación del resumen tras cada escritura de Elements, Incidents y Technicians (éxito y errores inciertos), no tras un 400; mutaciones sin reintento. |
 | `components/common/components.test.jsx` | Paginación, estados de error y vacío, avisos (`Notice`), insignias, formato de fechas y duraciones; `Dialog` y `ConfirmDialog`: foco inicial, Tab y Mayús+Tab circulares, Escape, operación en curso, restauración del foco y destino alternativo. |
 
 ## Limitaciones conocidas
@@ -531,7 +562,7 @@ npm run test:watch
 - Análisis de impacto: resultado de una ejecución (no se actualiza solo); el truncamiento no indica cuántos afectados faltan; los afectados fuera del mapa no se dibujan. Limitaciones completas en `impact-analysis-ui.md`.
 - Explorador gráfico: solo consulta. No es una fotografía simultánea de la infraestructura (consultas por elemento, actualización manual) y no tiene límite visual. Limitaciones completas en `graph-explorer.md`.
 - Sin autenticación (no hay especificación).
-- El panel no muestra conteos ni métricas: el backend no expone agregados, y no se calculan a partir de listados.
+- Panel operativo: no se actualiza solo (sin sondeo; «Actualizar» o invalidación tras escrituras de esta pestaña). Los cambios hechos desde otra pestaña u otro usuario se ven al refrescar o cuando la caché caduca (30 s) y se vuelve al panel. «Activos» y «Activos sin técnico» no enlazan a un listado: `/incidents` no tiene esos filtros. Limitaciones del endpoint en `api-dashboard.md`.
 - La búsqueda distingue acentos (comportamiento del backend: «avila» no encuentra «Ávila»).
 - Sin linter.
 - La URL de la API queda fijada al construir.

@@ -47,7 +47,33 @@ export function createFetchMock(routes) {
   return fn;
 }
 
+const ZERO_KINDS = ['server', 'router', 'switch', 'computer', 'database', 'application', 'service', 'firewall', 'access_point', 'storage', 'other'];
+
+/**
+ * Cuerpo de GET /api/dashboard/summary (contrato de api-dashboard.md). Sin
+ * argumentos: grafo vacío. `overrides` sustituye secciones completas o parte
+ * de ellas ({ elements: { total: 3 } } conserva el resto de elements).
+ */
+export function summaryBody(overrides = {}) {
+  const base = {
+    generatedAt: '2026-12-07T10:00:00.000Z',
+    elements: { total: 0, active: 0, inactive: 0, byKind: ZERO_KINDS.map((kind) => ({ kind, total: 0 })) },
+    incidents: {
+      total: 0, active: 0, unassignedActive: 0,
+      byStatus: { open: 0, in_progress: 0, resolved: 0, closed: 0 },
+      bySeverity: { low: 0, medium: 0, high: 0, critical: 0 },
+      recent: [],
+    },
+    technicians: { total: 0, active: 0, inactive: 0, withActiveIncidents: 0, workload: [] },
+  };
+  const data = { ...base };
+  for (const key of ['elements', 'incidents', 'technicians']) data[key] = { ...base[key], ...overrides[key] };
+  if (overrides.generatedAt) data.generatedAt = overrides.generatedAt;
+  return { status: 'ok', data };
+}
+
 export const healthyRoutes = {
+  '/api/dashboard/summary': () => jsonResponse(200, summaryBody()),
   '/api/health': () => jsonResponse(200, { status: 'ok', service: 'mapati-backend', timestamp: '2026-12-06T12:00:00.000Z', uptimeSeconds: 3725 }),
   '/api/health/neo4j': () => jsonResponse(200, { status: 'ok', neo4j: 'connected', server: 'Neo4j/5.27-aura', timestamp: '2026-12-06T12:00:00.000Z' }),
 };
