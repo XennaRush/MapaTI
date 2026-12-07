@@ -35,6 +35,7 @@ MapaTI/
 ├── docs/
 │   ├── arquitectura/      # Decisiones y diagramas de arquitectura
 │   ├── modelo-datos/      # Modelo de grafo: nodos, relaciones y reglas
+│   ├── seguridad/         # Arquitectura de seguridad (diseño, no implementada)
 │   └── pruebas/           # Planes y evidencias de pruebas
 ├── .gitignore
 ├── .gitattributes
@@ -124,6 +125,8 @@ Implementado en el frontend (`frontend/`):
   Se carga bajo demanda (≈ 23 kB). El modelo v0.3 no define fechas para los técnicos, así que no se muestran. Detalles en `docs/arquitectura/technicians-ui.md`.
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
+
+**Seguridad:** la API **no tiene autenticación, autorización ni auditoría**: cualquier cliente con acceso de red puede leer y modificar todos los datos. Úsese solo en entornos locales de confianza. El diseño para implementarlas (modelo de amenazas, proveedor de identidad, roles, auditoría y preparación para producción) está en `docs/seguridad/README.md` (Security Architecture V1: diseño cerrado para el alcance académico y pendiente de revisión final; no implementado).
 
 ## Ejecución local
 
