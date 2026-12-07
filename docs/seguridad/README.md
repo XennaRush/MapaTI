@@ -1,6 +1,6 @@
 # Seguridad de MapaTI
 
-**Estado: diseño (Security Architecture V1), cerrado para el alcance académico y pendiente de revisión final.** Autenticación, autorización y auditoría **no están implementadas**. Hoy cualquier cliente con acceso de red al backend puede leer y modificar todos los datos: MapaTI solo debe ejecutarse en entornos locales de confianza hasta completar al menos las fases 1–2 del roadmap académico.
+**Estado: diseño aprobado para la implementación académica (Security Architecture V1).** Ninguna funcionalidad de seguridad está implementada: autenticación, autorización, sesiones y auditoría **no existen todavía en el código**. Hoy cualquier cliente con acceso de red al backend puede leer y modificar todos los datos: MapaTI solo debe ejecutarse en entornos locales de confianza hasta completar al menos las fases 1–2 del roadmap académico.
 
 MapaTI es un **proyecto académico** (proyecto final universitario). Lo que se implementará está en «Alcance académico de implementación»; el resto del análisis (amenazas, comparativa de proveedores, plan completo, preparación para producción) se conserva como evidencia del diseño y como referencia para un entorno de producción.
 
@@ -16,7 +16,7 @@ Auditoría realizada sobre `develop` `522db56` (2026-12-07), sin conectar a Aura
 | `audit-trail-architecture-v1.md` | Eventos, estructura, alternativas de persistencia, recomendación (Neo4j en la misma transacción), datos que nunca se registran, política ante fallos y retención. |
 | `production-readiness-v1.md` | Referencia para producción (fuera del alcance académico): backend (entorno, CORS, cabeceras, limitación, tiempos, registros, health), AuraDB, frontend (CSP), despliegue de una instancia y lista de comprobación. |
 | `adr-001-arquitectura-seguridad-v1.md` | Registro de las decisiones arquitectónicas principales. |
-| `propuesta-modelo-v0.4.md` | Especificación mínima (no aprobada) de `UserAccount`, `AuditEvent` y `REPRESENTS` para el alcance académico. El modelo oficial sigue siendo v0.3. |
+| `propuesta-modelo-v0.4.md` | Especificación mínima (aprobada como base de diseño, no implementada) de `UserAccount`, `AuditEvent` y `REPRESENTS` para el alcance académico. El modelo oficial sigue siendo v0.3. |
 
 ## Alcance académico de implementación
 
@@ -91,7 +91,7 @@ Estado tras el cierre del diseño académico (2026-12-07). «Confirmada» signif
 | ID | Decisión | Estado | Alcance académico |
 |---|---|---|---|
 | D-1 | Proveedor de identidad | Confirmada para la demostración | Auth0 Free vía OIDC estándar, sin MFA ni passkeys obligatorias. Imponer passkeys a administradores (§3.1), Auth0 Essentials o Supabase Pro (§3.2) quedan como evaluación para producción. Salida: Keycloak u otro IdP OIDC. |
-| D-2 | Modelo v0.4 | Especificación mínima redactada, pendiente de revisión | `propuesta-modelo-v0.4.md`: `UserAccount`, `AuditEvent`, `REPRESENTS`. No se crea `modelo-grafo-v0.4.md` ni se migra todavía. |
+| D-2 | Modelo v0.4 | **Aprobada** como base de diseño | `propuesta-modelo-v0.4.md`: `UserAccount`, `AuditEvent`, `REPRESENTS`. No se crea `modelo-grafo-v0.4.md` ni se migra todavía. |
 | D-3 | Cliente OIDC del backend | Confirmada | `openid-client`. |
 | D-4 | Sesiones | Confirmada para el piloto | En memoria, cookie `HttpOnly` `SameSite=Lax` (`Secure` en producción), inactividad 30 min, absoluta 12 h, limpieza periódica. Se cierran al reiniciar; una sola instancia. |
 | D-5 | Topología | Confirmada | Mismo origen (proxy de Vite en desarrollo; proxy inverso si se despliega). |
@@ -104,6 +104,18 @@ Estado tras el cierre del diseño académico (2026-12-07). «Confirmada» signif
 | D-12 | Nivel de AuraDB de producción | Aplazada | Mejora futura; la demostración usa la instancia actual. |
 
 Discrepancia detectada: la especificación de esta fase menciona Zustand como gestor de estado, pero el frontend no lo usa (H: `frontend/package.json` solo tiene `@tanstack/react-query`, `cytoscape`, `react`, `react-dom`, `react-router`). El diseño no lo necesita: la identidad viene de `GET /api/me` a través de TanStack Query.
+
+### Resoluciones finales del diseño (2026-12-07)
+
+| Decisión | Estado del diseño | Implementación |
+|---|---|---|
+| Alta de cuentas mediante CLI | **Aprobada** | No implementada (fase 1) |
+| Registro de escrituras rechazadas con `outcome: denied` | **Aprobada** | No implementada (fase 3) |
+| Modelo v0.4 mínimo | **Aprobado** como base de diseño | No implementado ni migrado (fase 1) |
+
+**Alta de cuentas mediante CLI.** Proceso: (1) crear el usuario en Auth0; (2) obtener su `issuer` y `subject`; (3) ejecutar el script de MapaTI para registrar la `UserAccount`; (4) asignar explícitamente `admin`, `operator` o `viewer`; (5) solo las identidades registradas y activas pueden iniciar sesión. Reglas: sin registro público; sin creación automática de cuentas tras el inicio de sesión; sin contraseñas ni tokens almacenados; la identidad nunca se determina por email; el script no se expone por HTTP; rechaza duplicados de (`issuer`, `subject`) (o es idempotente si los datos coinciden); valida que el rol sea uno de los tres. Con él se prepararán las tres cuentas de demostración (fase 4).
+
+**Escrituras rechazadas (`outcome: denied`).** Se registra un evento cuando un usuario **autenticado** intenta una **escritura** para la que no tiene permiso y el backend responde **403**. Se guarda en una transacción independiente; si falla, la respuesta sigue siendo 403 (nunca se convierte en 500) y solo se emite una advertencia técnica sin datos sensibles. No se registran 401, errores de validación ni otros errores HTTP. Si el recurso aún no existe (creación rechazada), `resourceId` se omite. Los eventos `success` de operaciones autorizadas se siguen escribiendo en la misma transacción que la modificación del dominio.
 
 ## Plan completo de referencia (producción)
 

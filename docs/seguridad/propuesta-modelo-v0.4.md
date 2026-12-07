@@ -1,6 +1,6 @@
 # Propuesta de modelo de grafo v0.4: especificación mínima (seguridad académica)
 
-**Estado: propuesta, no aprobada.** El modelo oficial sigue siendo `docs/modelo-datos/modelo-grafo-v0.3.md`, que **no se modifica**. No se ha migrado nada ni se ha conectado a ninguna base de datos. Esta propuesta solo se convertirá en `modelo-grafo-v0.4.md` (con el formato de v0.3) cuando complete la revisión final del diseño; la migración se hará en la fase 1 del roadmap académico (`README.md`).
+**Estado: aprobada como base de diseño para la implementación académica; no implementada.** El modelo oficial sigue siendo `docs/modelo-datos/modelo-grafo-v0.3.md`, que **no se modifica**. No se ha migrado nada ni se ha conectado a ninguna base de datos. Esta propuesta solo se convertirá en `modelo-grafo-v0.4.md` (con el formato de v0.3) cuando complete la revisión final del diseño; la migración se hará en la fase 1 del roadmap académico (`README.md`).
 
 ## 1. Motivo y criterio
 
@@ -55,7 +55,7 @@ Representa un evento de auditoría generado por una operación relevante (catál
 | `actorId` | String | Sí | `UserAccount.id` de quien actuó; `system` para el script de cuentas. Referencia escalar, no relación. |
 | `action` | String | Sí | Qué se hizo (`incident.created`, `dependency.deleted`, `user.role_changed`, `authz.denied`, …). |
 | `resourceType` | String | Sí | `Element`, `Incident`, `Technician`, `Dependency`, `Connection` o `UserAccount`. |
-| `resourceId` | String | Sí | Id del recurso afectado. Para relaciones (`DEPENDS_ON`, `CONNECTED_TO`), id compuesto `<origen>:<destino>`. |
+| `resourceId` | String | No | Id del recurso afectado cuando existe: su UUID (para relaciones `DEPENDS_ON`/`CONNECTED_TO`, que no tienen id propio, el compuesto `<origen>:<destino>`). Se omite cuando el recurso no existe, p. ej. una creación rechazada con 403 antes de generarlo; nunca se usan UUID ficticios ni valores artificiales. |
 | `occurredAt` | DateTime | Sí | Instante del servidor. Orden de la consulta de auditoría. |
 | `outcome` | String | Sí | `success` (operación confirmada) \| `denied` (intento de escritura rechazado con 403). |
 | `requestId` | String | No | Id de la petición HTTP (cabecera `X-Request-Id`) para cruzar el evento con los registros. Ausente en eventos del script. |
@@ -120,7 +120,7 @@ No se proponen restricciones de existencia de propiedades (las obligatorias las 
 
 - **El modelo v0.3 no se modifica**: ni nodos, ni relaciones, ni propiedades, ni reglas.
 - **No se realizan migraciones todavía**; tampoco se crea `modelo-grafo-v0.4.md`.
-- Esta propuesta **no es un modelo aprobado** hasta completar la revisión final del diseño.
+- Aprobada como **base de diseño** para la implementación académica; no es todavía el modelo oficial: lo será `modelo-grafo-v0.4.md`, que se redactará y migrará en la fase 1.
 - **No se añaden relaciones al grafo de infraestructura** (`Element`, `Incident` y sus relaciones). La única relación nueva, `REPRESENTS`, une una cuenta con un técnico.
 - `AuditEvent` usa **referencias escalares** (`actorId`, `resourceType`, `resourceId`) en lugar de relaciones con el dominio.
 - Consultas existentes: no cambian. Ninguna consulta de v0.3 recorre relaciones genéricas de `Technician` (verificado en `backend/src/repositories`: los recuentos genéricos `COUNT { (i)--() }` son sobre `Incident`, que no recibe relaciones nuevas). El análisis de impacto solo recorre `DEPENDS_ON`.
