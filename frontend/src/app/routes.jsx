@@ -1,4 +1,6 @@
 import { AppLayout } from '../components/layout/AppLayout.jsx';
+import { LoginPage } from '../features/auth/LoginPage.jsx';
+import { RequireAuth } from '../features/auth/RequireAuth.jsx';
 import { DashboardPage } from '../features/dashboard/DashboardPage.jsx';
 import { ElementCreatePage } from '../features/elements/ElementCreatePage.jsx';
 import { ElementDetailPage } from '../features/elements/ElementDetailPage.jsx';
@@ -45,9 +47,21 @@ function lazyRoute(path, load, name) {
  * técnicos (/technicians…) se cargan bajo demanda: el Panel, Elementos y el
  * análisis de impacto no descargan su código. El análisis de impacto (/impact) es ligero y se carga
  * con la aplicación.
+ *
+ * /login es pública. Todas las demás páginas están dentro de RequireAuth:
+ * sin sesión se redirige a /login con la ruta de regreso. Esta fase no
+ * restringe páginas por rol (RBAC pendiente).
  */
 export const appRoutes = [
+  { path: 'login', element: <LoginPage /> },
   {
+    element: <RequireAuth />,
+    children: [appLayoutRoute()],
+  },
+];
+
+function appLayoutRoute() {
+  return {
     element: <AppLayout />,
     // Respaldo si una ruta diferida no define el suyo (todas lo definen: RouteLoading).
     hydrateFallbackElement: <p className="visually-hidden" role="status">Cargando…</p>,
@@ -66,5 +80,5 @@ export const appRoutes = [
       lazyRoute('technicians/:id', loadTechnicians, 'TechnicianDetailPage'),
       { path: '*', element: <NotFoundPage /> },
     ],
-  },
-];
+  };
+}

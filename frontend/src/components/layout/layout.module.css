@@ -158,6 +158,13 @@
   text-overflow: ellipsis;
 }
 
+.topbarEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
 .connection {
   display: flex;
   align-items: center;

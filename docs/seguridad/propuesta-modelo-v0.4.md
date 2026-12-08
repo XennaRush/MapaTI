@@ -1,5 +1,7 @@
 # Propuesta de modelo de grafo v0.4: especificación mínima (seguridad académica)
 
+> **Actualización (Authentication Foundation V1):** esta propuesta se ha convertido en el modelo oficial `docs/modelo-datos/modelo-grafo-v0.4.md`, que indica qué partes están implementadas en el código (`UserAccount`) y cuáles siguen pendientes (`AuditEvent`, `REPRESENTS`, migración en AuraDB). El texto siguiente se conserva como registro de la propuesta aprobada.
+
 **Estado: aprobada como base de diseño para la implementación académica; no implementada.** El modelo oficial sigue siendo `docs/modelo-datos/modelo-grafo-v0.3.md`, que **no se modifica**. No se ha migrado nada ni se ha conectado a ninguna base de datos. Esta propuesta solo se convertirá en `modelo-grafo-v0.4.md` (con el formato de v0.3) cuando complete la revisión final del diseño; la migración se hará en la fase 1 del roadmap académico (`README.md`).
 
 ## 1. Motivo y criterio

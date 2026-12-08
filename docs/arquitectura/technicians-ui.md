@@ -172,4 +172,4 @@ Como Incidentes: `lazyRoute` en `app/routes.jsx`, con una sola entrada (`Technic
 - El detalle no lista los incidentes del técnico: el backend no ofrece ese filtro.
 - La búsqueda es solo por nombre y distingue acentos (comportamiento del backend).
 - Resultados ambiguos: la interfaz no puede confirmarlos; en el registro, repetir podría crear un duplicado (con otro email, o sin email).
-- Sin autenticación: cualquiera con acceso a la interfaz ve los emails de los técnicos.
+- Autenticación desde Authentication Foundation V1, pero sin restricciones por rol (RBAC pendiente): cualquier cuenta autenticada ve los emails de los técnicos.

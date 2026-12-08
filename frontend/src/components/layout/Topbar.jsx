@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router';
 
 import { MODULES } from '../../app/modules.js';
+import { UserMenu } from '../../features/auth/UserMenu.jsx';
 import { useBackendHealth, useNeo4jHealth } from '../../features/dashboard/useHealth.js';
 import styles from './layout.module.css';
 
@@ -39,9 +40,12 @@ export function Topbar() {
         <span aria-hidden="true">/</span>
         <span className={styles.breadcrumbCurrent}>{module?.label ?? 'Página no encontrada'}</span>
       </div>
-      <div className={styles.connection} role="group" aria-label="Estado de conexión">
-        <Signal label="Backend" state={backendState} />
-        <Signal label="Neo4j" state={neo4jState} />
+      <div className={styles.topbarEnd}>
+        <div className={styles.connection} role="group" aria-label="Estado de conexión">
+          <Signal label="Backend" state={backendState} />
+          <Signal label="Neo4j" state={neo4jState} />
+        </div>
+        <UserMenu />
       </div>
     </header>
   );

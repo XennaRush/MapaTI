@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. Las API de relaciones, incidentes, técnicos (incluida la edición) y análisis de impacto están validadas contra AuraDB en campañas de integración con la API real. El panel operativo (`GET /api/dashboard/summary`, solo lectura) está validado contra AuraDB solo con un grafo vacío. Frontend (React + Vite) implementado (V1): están disponibles el panel operativo (Dashboard), la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis), la gestión de incidentes (Incidents) y la administración de técnicos (Technicians). Las escrituras de la interfaz no se han ejecutado contra AuraDB desde el navegador.
+> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. Las API de relaciones, incidentes, técnicos (incluida la edición) y análisis de impacto están validadas contra AuraDB en campañas de integración con la API real. El panel operativo (`GET /api/dashboard/summary`, solo lectura) está validado contra AuraDB solo con un grafo vacío. Frontend (React + Vite) implementado (V1): están disponibles el panel operativo (Dashboard), la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis), la gestión de incidentes (Incidents) y la administración de técnicos (Technicians). Las escrituras de la interfaz no se han ejecutado contra AuraDB desde el navegador. **Autenticación (Authentication Foundation V1) implementada**: inicio de sesión con Auth0 mediante OIDC, sesiones del backend y toda la API protegida salvo `GET /api/health`; probada con un proveedor OIDC simulado, pendiente de configurar Auth0 y de migrar `UserAccount` en AuraDB. **RBAC y auditoría pendientes.**
 
 ## Descripción general
 
@@ -35,7 +35,7 @@ MapaTI/
 ├── docs/
 │   ├── arquitectura/      # Decisiones y diagramas de arquitectura
 │   ├── modelo-datos/      # Modelo de grafo: nodos, relaciones y reglas
-│   ├── seguridad/         # Arquitectura de seguridad (diseño, no implementada)
+│   ├── seguridad/         # Arquitectura de seguridad (autenticación implementada; RBAC y auditoría pendientes)
 │   └── pruebas/           # Planes y evidencias de pruebas
 ├── .gitignore
 ├── .gitattributes
@@ -55,6 +55,9 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 | Backend (Express + Neo4j) | Implementado (detalle abajo) |
 | Frontend (React + Vite) | Implementado (V1): panel operativo, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto, gestión de incidentes y administración de técnicos (detalle abajo) |
 | Análisis de impacto | Implementado (backend y frontend) |
+| Authentication Foundation (Auth0/OIDC, sesiones, `UserAccount`) | Implementada en el código; Auth0 real y migración en AuraDB pendientes |
+| RBAC (autorización por roles) | Pendiente |
+| Audit Trail | Pendiente |
 
 Implementado en el backend:
 
@@ -66,12 +69,14 @@ Implementado en el backend:
 - Análisis de impacto (`GET /api/elements/:id/impact`): dependientes activos de un elemento por `DEPENDS_ON`, hasta 10 niveles, con detección de truncamiento. Validado contra AuraDB.
 - Panel operativo (`GET /api/dashboard/summary`): métricas agregadas de elementos, incidentes y técnicos, incidentes recientes y carga de los técnicos, sin datos personales. Solo lectura; validado contra AuraDB únicamente con el grafo vacío (detalle en `docs/arquitectura/api-dashboard.md`).
 - Validación de entradas, errores HTTP uniformes y cola global de escritura.
+- Autenticación (Authentication Foundation V1): OIDC con Auth0 (`openid-client`, Authorization Code + PKCE), `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /api/me`; sesiones en memoria con cookie `HttpOnly` (30 min de inactividad, 12 h absolutas); `requireAuthenticated` en todo `/api` salvo `GET /api/health`; comprobación de `Origin` en las escrituras; cuentas `UserAccount` (modelo v0.4) registradas solo con `npm run users:create`. Detalle en `docs/arquitectura/api-autenticacion.md`.
 - Pruebas automatizadas (`npm test` en `backend/`).
 
 Implementado en el frontend (`frontend/`):
 
 - Base de la aplicación: React 19 + Vite, React Router, TanStack Query, CSS Modules. JavaScript, sin TypeScript.
-- Cliente HTTP centralizado (`VITE_API_BASE_URL`) con errores uniformes, sin exponer detalles internos.
+- Cliente HTTP centralizado de mismo origen (rutas relativas `/api` y `/auth`, cookie de sesión `HttpOnly`) con errores uniformes, sin exponer detalles internos.
+- Pantalla de acceso (`/login`), estado de sesión con `GET /api/me`, todas las páginas protegidas (con ruta de regreso) y «Cerrar sesión» en la barra superior. Sin restricciones por rol.
 - **Dashboard** (panel operativo, `/`), con `GET /api/dashboard/summary`, `GET /api/health` y `GET /api/health/neo4j`:
   - cifras de elementos y técnicos (totales, activos, inactivos, por tipo) e incidentes (abiertos, en curso, activos, activos sin técnico), con enlaces a los listados filtrados cuando el filtro existe;
   - distribución por gravedad (barras CSS con texto accesible), carga de los técnicos e incidentes recientes con enlaces al incidente, elemento y técnico;
@@ -126,7 +131,7 @@ Implementado en el frontend (`frontend/`):
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 
-**Seguridad:** la API **no tiene autenticación, autorización ni auditoría**: cualquier cliente con acceso de red puede leer y modificar todos los datos. Úsese solo en entornos locales de confianza. El diseño para implementarlas (modelo de amenazas, proveedor de identidad, roles, auditoría y preparación para producción) está en `docs/seguridad/README.md` (Security Architecture V1: diseño cerrado para el alcance académico y pendiente de revisión final; no implementado).
+**Seguridad:** la API exige una sesión iniciada con Auth0 (salvo `GET /api/health`), pero **todavía no tiene autorización por roles ni auditoría**: cualquier cuenta registrada y activa puede leer y modificar todos los datos, sea cual sea su rol. Úsese solo en entornos locales de confianza hasta completar RBAC. Estado y diseño: `docs/seguridad/README.md`.
 
 ## Ejecución local
 
@@ -134,19 +139,21 @@ Requiere Node.js 24 o superior.
 
 ```bash
 # Backend: configurar backend/.env a partir de backend/.env.example
+# (variables AUTH0_*: docs/seguridad/auth0-setup-v1.md)
 cd backend
 npm install
-npm run dev            # http://localhost:3000
+npm run dev            # http://localhost:3000 (el navegador no lo usa directamente)
 
-# Frontend (otra terminal)
+# Frontend (otra terminal): no necesita .env
 cd frontend
-cp .env.example .env   # VITE_API_BASE_URL=http://localhost:3000
 npm install
 npm run dev            # abrir http://localhost:5173
 ```
 
-El backend solo admite por CORS el origen `FRONTEND_ORIGIN` (`http://localhost:5173` en el ejemplo). Abrir el frontend con `localhost`, no con `127.0.0.1`. Detalles en `docs/arquitectura/frontend.md`.
+Mismo origen: el navegador solo usa `http://localhost:5173` y Vite reenvía `/api` y `/auth` al backend, de modo que la cookie de sesión es de ese origen y Auth0 vuelve a `http://localhost:5173/auth/callback`. Abrir el frontend con `localhost`, no con `127.0.0.1` (`FRONTEND_ORIGIN`).
+
+Sin las variables `AUTH0_*`, el backend arranca en desarrollo pero no es posible iniciar sesión (la pantalla de acceso indica que el proveedor no está configurado). Para entrar hay que configurar Auth0 y registrar la cuenta con `npm run users:create` (con el backend detenido): `docs/seguridad/auth0-setup-v1.md`.
 
 Pruebas: `npm test` en `backend/` y en `frontend/`. Build del frontend: `npm run build` en `frontend/`.
 
-Despliegue: `VITE_API_BASE_URL` se fija al construir (un build por entorno), y el CORS del backend debe configurarse para el dominio del frontend. Detalles en `docs/arquitectura/frontend.md`, «Despliegue: consideraciones operativas».
+Despliegue (fuera del alcance académico; no exponer antes de RBAC): un proxy inverso sirve el build del frontend y reenvía `/api` y `/auth` al backend en el mismo origen; `NODE_ENV=production` exige la configuración de Auth0 completa. Detalles en `docs/arquitectura/api-autenticacion.md` y `docs/arquitectura/frontend.md`.

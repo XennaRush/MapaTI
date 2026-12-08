@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 
 import { AppProviders } from '../app/AppProviders.jsx';
 import { appRoutes } from '../app/routes.jsx';
+import { createUnauthorizedHandler, SESSION_QUERY_KEY } from '../features/auth/session.js';
 import { createApiClient } from '../services/api/client.js';
 
 /**
@@ -72,9 +73,13 @@ export function summaryBody(overrides = {}) {
   return { status: 'ok', data };
 }
 
+/** Usuario de sesión de prueba (forma de GET /api/me). */
+export const TEST_USER = Object.freeze({ id: 'aaaaaaaa-0000-4000-8000-000000000001', displayName: 'Ana Admin', role: 'admin' });
+
 export const healthyRoutes = {
+  '/api/me': () => jsonResponse(200, { status: 'ok', data: TEST_USER }),
   '/api/dashboard/summary': () => jsonResponse(200, summaryBody()),
-  '/api/health': () => jsonResponse(200, { status: 'ok', service: 'mapati-backend', timestamp: '2026-12-06T12:00:00.000Z', uptimeSeconds: 3725 }),
+  '/api/health': () => jsonResponse(200, { status: 'ok', service: 'mapati-backend', timestamp: '2026-12-06T12:00:00.000Z' }),
   '/api/health/neo4j': () => jsonResponse(200, { status: 'ok', neo4j: 'connected', server: 'Neo4j/5.27-aura', timestamp: '2026-12-06T12:00:00.000Z' }),
 };
 
@@ -92,11 +97,19 @@ function LocationProbe() {
  * Monta la aplicación completa (rutas reales, router de datos en memoria) en
  * una URL inicial. `initialEntries` admite objetos { pathname, search, state }.
  * `strict: true` lo envuelve en React.StrictMode (como main.jsx).
+ *
+ * Sesión: por defecto se inyecta en la caché un usuario autenticado
+ * (`session: TEST_USER`), igual que si GET /api/me ya hubiera respondido; así
+ * las pruebas de cada módulo no dependen del flujo de acceso. Con
+ * `session: 'fetch'` la aplicación consulta /api/me como en el navegador
+ * (rutas de prueba '/api/me'). El cliente HTTP se conecta al manejador de 401
+ * igual que en main.jsx.
  */
-export function renderApp(path, { routes = {}, baseUrl = BASE_URL, state, strict = false } = {}) {
+export function renderApp(path, { routes = {}, baseUrl = BASE_URL, state, strict = false, session = TEST_USER } = {}) {
   const fetchMock = createFetchMock({ ...healthyRoutes, ...routes });
-  const apiClient = createApiClient({ baseUrl, fetchImpl: fetchMock });
   const queryClient = createTestQueryClient();
+  const apiClient = createApiClient({ baseUrl, fetchImpl: fetchMock, onUnauthorized: createUnauthorizedHandler(() => queryClient) });
+  if (session !== 'fetch') queryClient.setQueryData(SESSION_QUERY_KEY, session);
   const router = createMemoryRouter(
     [{ element: <><Outlet /><LocationProbe /></>, children: appRoutes }],
     { initialEntries: [state === undefined ? path : { ...splitPath(path), state }] },

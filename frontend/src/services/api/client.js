@@ -1,8 +1,12 @@
 /**
  * Cliente HTTP centralizado de la API de MapaTI.
  *
- * - URL base inyectada (VITE_API_BASE_URL, ver config.js): ningún componente
- *   conoce la dirección del backend.
+ * - Mismo origen: la aplicación usa la URL base '' (rutas relativas /api y
+ *   /auth, servidas por el proxy de Vite o el proxy inverso). La sesión viaja
+ *   en la cookie HttpOnly del backend (credentials: 'same-origin'); el cliente
+ *   no maneja tokens. Las pruebas inyectan una URL base absoluta.
+ * - Un 401 llama a `onUnauthorized` (sesión caducada o cuenta desactivada)
+ *   antes de lanzar el ApiError.
  * - JSON en ambos sentidos; 204 devuelve null.
  * - Todo fallo se convierte en ApiError con un mensaje apto para la interfaz:
  *   los 4xx usan el mensaje público del backend; los 5xx y los fallos de red,
@@ -28,7 +32,7 @@ export const API_ERROR_KINDS = Object.freeze({
 });
 
 const MESSAGES = Object.freeze({
-  config: 'La URL del backend no está configurada (VITE_API_BASE_URL).',
+  config: 'La URL del backend no está configurada.',
   network: 'No se pudo conectar con el backend. Comprueba que está en ejecución.',
   timeout: 'El backend no respondió a tiempo. Inténtalo de nuevo.',
   writeTimeout: 'El backend no respondió a tiempo. La operación pudo haberse aplicado: comprueba el estado actual antes de repetirla.',
@@ -90,11 +94,12 @@ export function buildQueryString(params = {}) {
 
 /**
  * @param {object} options
- * @param {string|null} options.baseUrl URL base sin barra final, o null si no está configurada.
+ * @param {string|null} options.baseUrl URL base sin barra final ('' = mismo origen), o null si no está configurada.
  * @param {typeof fetch} [options.fetchImpl]
  * @param {number} [options.timeoutMs]
+ * @param {(path: string) => void} [options.onUnauthorized] Se llama ante una respuesta 401.
  */
-export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.fetch(...args), timeoutMs = DEFAULT_TIMEOUT_MS }) {
+export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.fetch(...args), timeoutMs = DEFAULT_TIMEOUT_MS, onUnauthorized }) {
   /**
    * @param {string} path Ruta que empieza por /api.
    * @param {{ method?: string, query?: object, body?: unknown, signal?: AbortSignal, timeoutMs?: number }} [options]
@@ -102,7 +107,7 @@ export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.f
    * @returns {Promise<any>} Cuerpo JSON, o null en 204.
    */
   async function request(path, { method = 'GET', query, body, signal, timeoutMs: requestTimeoutMs } = {}) {
-    if (!baseUrl) {
+    if (baseUrl === null || baseUrl === undefined) {
       throw new ApiError({ kind: API_ERROR_KINDS.CONFIG, message: MESSAGES.config });
     }
 
@@ -129,7 +134,7 @@ export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.f
     }
 
     const headers = { Accept: 'application/json' };
-    const init = { method, headers, signal: controller.signal };
+    const init = { method, headers, signal: controller.signal, credentials: 'same-origin' };
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
@@ -161,6 +166,9 @@ export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.f
       clearTimeout(timer);
       signal?.removeEventListener('abort', forwardAbort);
     }
+
+    // Sesión caducada o cuenta desactivada (también con un cuerpo que no sea JSON).
+    if (response.status === 401) onUnauthorized?.(path);
 
     let parsed = null;
     if (text !== '') {

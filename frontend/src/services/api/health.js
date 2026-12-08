@@ -3,19 +3,19 @@ import { ApiError, unexpectedResponse } from './client.js';
 /**
  * Comprobaciones de salud (backend/src/routes/health.routes.js).
  *
- * - GET /api/health: 200 { status: 'ok', service, timestamp, uptimeSeconds }.
- * - GET /api/health/neo4j: 200 { status: 'ok', neo4j: 'connected', server, timestamp }
+ * - GET /api/health (pública, liveness mínima): 200 { status: 'ok', service, timestamp }.
+ * - GET /api/health/neo4j (exige sesión): 200 { status: 'ok', neo4j: 'connected', server, timestamp }
  *   o 503 { status: 'error', neo4j: 'unreachable', message, timestamp }.
  *
  * El 503 de Neo4j es un resultado esperado (backend en línea, base sin
  * conexión), así que se devuelve como estado, no como error.
  */
 
-/** @returns {Promise<{ service: string, timestamp: string, uptimeSeconds: number }>} */
+/** @returns {Promise<{ service: string, timestamp: string }>} */
 export async function getBackendHealth(client, { signal } = {}) {
   const body = await client.request('/api/health', { signal });
   if (body?.status !== 'ok' || typeof body.service !== 'string') throw unexpectedResponse();
-  return { service: body.service, timestamp: body.timestamp, uptimeSeconds: body.uptimeSeconds };
+  return { service: body.service, timestamp: body.timestamp };
 }
 
 /**

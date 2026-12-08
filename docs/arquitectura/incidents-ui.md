@@ -204,7 +204,7 @@ Repetir manualmente una operación ambigua puede responder 409 o 404 aunque la p
 - El detalle del elemento enlaza con sus incidentes, pero no los lista en su propia página (`GET /api/elements/:id/incidents` no se usa todavía).
 - Los incidentes no aparecen en el mapa ni influyen en el análisis de impacto (decisión de alcance: el mapa es la topología de elementos).
 - Con varias instancias del backend o escrituras externas podría haber más de una `ASSIGNED_TO`; el contrato devuelve un solo técnico (`api-incidentes.md`). Fuera de la arquitectura soportada.
-- No hay autenticación.
+- Autenticación desde Authentication Foundation V1 (`api-autenticacion.md`), pero sin restricciones por rol: cualquier cuenta autenticada puede ejecutar todas las operaciones (RBAC pendiente).
 
 ## Pruebas
 

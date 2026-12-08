@@ -9,7 +9,6 @@ import common from '../../components/common/common.module.css';
 import { INCIDENT_SEVERITIES } from '../../services/api/contracts.js';
 import {
   formatDateTime,
-  formatDuration,
   formatNumber,
   incidentStatusLabel,
   INCIDENT_STATUS_TONES,
@@ -77,7 +76,6 @@ export function DashboardPage() {
             badge: <Badge tone="success">En línea</Badge>,
             facts: [
               ['Servicio', data.service],
-              ['Tiempo en ejecución', formatDuration(data.uptimeSeconds) ?? '—'],
               ['Comprobado', formatDateTime(data.timestamp) ?? '—'],
             ],
           })}

@@ -1,7 +1,9 @@
 import { closeDriver, getDatabaseName, getDriver } from '../config/neo4j.js';
+import { classify, EXPECTED_CONSTRAINTS, label } from './neo4j-constraints.js';
 
 /**
- * Inicializa las restricciones de unicidad del modelo de grafo v0.3 (sección 6.1).
+ * Inicializa las restricciones de unicidad del modelo de grafo v0.3 (sección 6.1)
+ * y las de UserAccount del modelo v0.4 (lista en neo4j-constraints.js).
  *
  * Solo ejecuta sentencias de esquema (CREATE CONSTRAINT ... IF NOT EXISTS) y
  * consultas de lectura (SHOW CONSTRAINTS). No crea, modifica ni elimina nodos,
@@ -11,46 +13,6 @@ import { closeDriver, getDatabaseName, getDriver } from '../config/neo4j.js';
  */
 
 const TAG = '[db:init]';
-
-/**
- * Restricciones esperadas. Los nombres, etiquetas y propiedades son constantes
- * del código (nunca entrada externa): Cypher no admite parámetros en sentencias
- * de esquema, por eso las sentencias se escriben literalmente.
- */
-const EXPECTED_CONSTRAINTS = Object.freeze([
-  {
-    name: 'element_id_unique',
-    label: 'Element',
-    property: 'id',
-    cypher: 'CREATE CONSTRAINT element_id_unique IF NOT EXISTS FOR (e:Element) REQUIRE e.id IS UNIQUE',
-  },
-  {
-    name: 'incident_id_unique',
-    label: 'Incident',
-    property: 'id',
-    cypher: 'CREATE CONSTRAINT incident_id_unique IF NOT EXISTS FOR (i:Incident) REQUIRE i.id IS UNIQUE',
-  },
-  {
-    name: 'technician_id_unique',
-    label: 'Technician',
-    property: 'id',
-    cypher: 'CREATE CONSTRAINT technician_id_unique IF NOT EXISTS FOR (t:Technician) REQUIRE t.id IS UNIQUE',
-  },
-  {
-    name: 'technician_email_unique',
-    label: 'Technician',
-    property: 'email',
-    cypher: 'CREATE CONSTRAINT technician_email_unique IF NOT EXISTS FOR (t:Technician) REQUIRE t.email IS UNIQUE',
-  },
-]);
-
-/**
- * Valores de la columna `type` de SHOW CONSTRAINTS que corresponden a una
- * restricción de unicidad de propiedad de nodo:
- * - 'UNIQUENESS': Neo4j 5.x (Cypher 5).
- * - 'NODE_PROPERTY_UNIQUENESS': versiones posteriores (Cypher 25).
- */
-const NODE_UNIQUENESS_TYPES = new Set(['UNIQUENESS', 'NODE_PROPERTY_UNIQUENESS']);
 
 /** Consulta de solo lectura del esquema real de restricciones. */
 async function fetchConstraints(driver, database) {
@@ -67,58 +29,6 @@ async function fetchConstraints(driver, database) {
     labels: record.get('labelsOrTypes') ?? [],
     properties: record.get('properties') ?? [],
   }));
-}
-
-/**
- * Una restricción existente es equivalente a la esperada si es de unicidad,
- * sobre nodos, con exactamente esa única etiqueta y esa única propiedad.
- * El nombre no interviene.
- */
-function isEquivalent(constraint, expected) {
-  return (
-    constraint.entityType === 'NODE' &&
-    NODE_UNIQUENESS_TYPES.has(constraint.type) &&
-    constraint.labels.length === 1 &&
-    constraint.labels[0] === expected.label &&
-    constraint.properties.length === 1 &&
-    constraint.properties[0] === expected.property
-  );
-}
-
-function describe(constraint) {
-  return `${constraint.type} ${constraint.entityType} ` +
-    `(${constraint.labels.join(', ')}).[${constraint.properties.join(', ')}]`;
-}
-
-/**
- * Clasifica cada restricción esperada frente al esquema real:
- * - 'ok':         existe con el nombre esperado y el esquema correcto.
- * - 'equivalent': existe una restricción equivalente con otro nombre.
- * - 'conflict':   el nombre esperado está ocupado por una restricción distinta.
- * - 'missing':    no existe nada equivalente; hay que crearla.
- */
-function classify(expected, constraints) {
-  const byName = constraints.find((c) => c.name === expected.name);
-  const equivalents = constraints.filter((c) => isEquivalent(c, expected));
-
-  if (byName && !isEquivalent(byName, expected)) {
-    return {
-      status: 'conflict',
-      detail: `el nombre "${expected.name}" corresponde a otra restricción: ${describe(byName)}`,
-    };
-  }
-  if (byName) {
-    return { status: 'ok', detail: `existe con el nombre esperado` };
-  }
-  if (equivalents.length > 0) {
-    const names = equivalents.map((c) => `"${c.name}"`).join(', ');
-    return { status: 'equivalent', detail: `cubierta por restricción equivalente con otro nombre: ${names}` };
-  }
-  return { status: 'missing', detail: 'no existe' };
-}
-
-function label(expected) {
-  return `${expected.name} -> (:${expected.label}).${expected.property} IS UNIQUE`;
 }
 
 async function main() {

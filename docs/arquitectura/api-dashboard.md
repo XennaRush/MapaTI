@@ -15,7 +15,7 @@ GET /api/dashboard/summary
 - Sin parámetros de consulta: cualquier parámetro → `400` («Parámetros de consulta no válidos: parámetros no reconocidos: …»), sin consultar Neo4j.
 - Sin cuerpo: un cuerpo no JSON o un JSON con propiedades → `400`; `{}` equivale a sin cuerpo (como el resto de la API).
 - Solo `GET`: otros métodos y otras rutas bajo `/api/dashboard` → `404` («Recurso no encontrado.»).
-- No cambia CORS ni añade autenticación (la API no tiene; ver README).
+- No cambia CORS. Desde Authentication Foundation V1 exige sesión, como el resto de `/api` (`api-autenticacion.md`).
 
 ## Contrato de respuesta (200)
 

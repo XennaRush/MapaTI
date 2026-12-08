@@ -52,7 +52,7 @@ describe('Panel', () => {
     const backend = screen.getByRole('region', { name: 'API del backend' });
     expect(await within(backend).findByText('En línea')).toBeInTheDocument();
     expect(within(backend).getByText('mapati-backend')).toBeInTheDocument();
-    expect(within(backend).getByText('1 h 2 min')).toBeInTheDocument();
+    expect(within(backend).queryByText('Tiempo en ejecución')).not.toBeInTheDocument();
     const neo4j = screen.getByRole('region', { name: 'Base de datos Neo4j' });
     expect(await within(neo4j).findByText('Conectada')).toBeInTheDocument();
     expect(within(neo4j).getByText('Neo4j/5.27-aura')).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe('Panel', () => {
     expect(within(backend).getByText('No se pudo conectar con el backend. Comprueba que está en ejecución.')).toBeInTheDocument();
   });
 
-  it('sin VITE_API_BASE_URL: "Sin configurar" y ninguna llamada de red', async () => {
+  it('cliente sin URL base: "Sin configurar" y ninguna llamada de red', async () => {
     const { fetchMock } = renderApp('/', { baseUrl: null });
     const backend = screen.getByRole('region', { name: 'API del backend' });
     expect(await within(backend).findByText('Sin configurar')).toBeInTheDocument();

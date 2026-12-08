@@ -1,11 +1,12 @@
 # Arquitectura
 
-Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + Express sobre Neo4j AuraDB), el frontend (React + Vite), su arquitectura operativa y las decisiones técnicas aprobadas. El modelo de datos está en `docs/modelo-datos/`. La arquitectura de seguridad (diseño, no implementada) está en `docs/seguridad/`.
+Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + Express sobre Neo4j AuraDB), el frontend (React + Vite), su arquitectura operativa y las decisiones técnicas aprobadas. El modelo de datos está en `docs/modelo-datos/`. La arquitectura de seguridad está en `docs/seguridad/`: la autenticación (Authentication Foundation V1) está implementada; la autorización por roles (RBAC) y la auditoría, pendientes.
 
 ## Documentos
 
 | Documento | Contenido |
 |---|---|
+| `api-autenticacion.md` | Autenticación (Authentication Foundation V1): `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /api/me`, protección de `/api` (`requireAuthenticated`), mismo origen (CSRF), sesiones, cookies, configuración y limitaciones. RBAC y auditoría pendientes. |
 | `cola-escritura.md` | Cola global de escritura (`writeQueue`) y helper común `runWrite`. |
 | `api-elementos.md` | API de `Element`. |
 | `api-relaciones.md` | API de `DEPENDS_ON` y `CONNECTED_TO`. |
@@ -29,6 +30,8 @@ Implicaciones para cualquier entorno (desarrollo, pruebas o despliegue):
 - **Sin autoescalamiento horizontal.**
 - **Sin Node.js Cluster** ni varios *workers* o procesos que compartan la misma base de datos.
 - **Todas las escrituras de la aplicación pasan por el mismo proceso** y por su cola global `writeQueue` (vía `runWrite`).
+- **Las sesiones de usuario viven en la memoria de ese proceso**: reiniciarlo cierra todas las sesiones, y una segunda instancia no las conocería (`api-autenticacion.md`).
+- **El script de cuentas (`npm run users:create`) se ejecuta con el backend detenido**: tiene su propia cola de escritura, y se niega a escribir si el backend responde en el puerto configurado.
 - **No se ejecutan varios procesos independientes del backend** contra la misma base de datos. Tampoco una segunda instancia «temporal» para pruebas sobre una base compartida.
 - **Ningún otro servicio escribe directamente en Neo4j** sin respetar las mismas reglas de serialización. Las escrituras manuales (consola de Neo4j, scripts) quedan fuera de las garantías del backend. Si se hacen, deben revisarse después con las auditorías del modelo (sección 9).
 

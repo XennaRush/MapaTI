@@ -1,6 +1,9 @@
-import app from './app.js';
+import app, { sessionStore } from './app.js';
 import { env } from './config/env.js';
 import { closeDriver } from './config/neo4j.js';
+
+// Limpieza periódica de sesiones caducadas (temporizador unref).
+sessionStore.startCleanup();
 
 const server = app.listen(env.port, () => {
   console.log(`[server] MapaTI API escuchando en el puerto ${env.port} (${env.nodeEnv})`);
@@ -20,6 +23,7 @@ async function shutdown(signal) {
   }, 10_000);
   forceExit.unref();
 
+  sessionStore.stopCleanup();
   try {
     await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
     console.log('[server] Servidor HTTP cerrado.');

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { jsonResponse } from '../../test/utils.jsx';
 import { ApiError, buildQueryString, createApiClient, errorMessageFor, WRITE_TIMEOUT_MS } from './client.js';
-import { getApiBaseUrl } from './config.js';
 
 const BASE = 'http://api.test';
 
@@ -10,17 +9,38 @@ function clientWith(fetchImpl, options = {}) {
   return createApiClient({ baseUrl: BASE, fetchImpl, ...options });
 }
 
-describe('getApiBaseUrl', () => {
-  it('lee VITE_API_BASE_URL y quita las barras finales', () => {
-    expect(getApiBaseUrl({ VITE_API_BASE_URL: ' http://localhost:3000/ ' })).toBe('http://localhost:3000');
-    expect(getApiBaseUrl({ VITE_API_BASE_URL: 'https://api.example.org//' })).toBe('https://api.example.org');
+describe('mismo origen y sesión', () => {
+  it("URL base '': rutas relativas (/api…) con la cookie de sesión del propio origen", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { status: 'ok' }));
+    await createApiClient({ baseUrl: '', fetchImpl }).request('/api/me');
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('/api/me');
+    expect(init.credentials).toBe('same-origin');
+    expect(init.headers).not.toHaveProperty('Authorization');
   });
 
-  it('devuelve null si falta, está vacía o no es una URL http(s)', () => {
-    for (const value of [undefined, '', '   ', 'localhost:3000', 'ftp://x.test', 'no es url']) {
-      expect(getApiBaseUrl({ VITE_API_BASE_URL: value })).toBeNull();
+  it('sin URL base (null): error de configuración sin llamada de red', async () => {
+    const fetchImpl = vi.fn();
+    await expect(createApiClient({ baseUrl: null, fetchImpl }).request('/api/me')).rejects.toMatchObject({ kind: 'config' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('un 401 (con o sin cuerpo JSON) avisa a onUnauthorized y lanza el ApiError', async () => {
+    for (const response of [() => jsonResponse(401, { status: 'error', code: 'UNAUTHENTICATED', message: 'Sesión no válida o caducada. Inicie sesión de nuevo.' }), () => new Response('x', { status: 401 })]) {
+      const onUnauthorized = vi.fn();
+      const error = await clientWith(async () => response(), { onUnauthorized }).request('/api/elements').catch((e) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(401);
+      expect(onUnauthorized).toHaveBeenCalledWith('/api/elements');
     }
-    expect(getApiBaseUrl({})).toBeNull();
+  });
+
+  it('otros errores (403, 404, 500) no avisan a onUnauthorized', async () => {
+    for (const status of [403, 404, 500]) {
+      const onUnauthorized = vi.fn();
+      await clientWith(async () => jsonResponse(status, { status: 'error', message: 'x' }), { onUnauthorized }).request('/api/x').catch(() => {});
+      expect(onUnauthorized).not.toHaveBeenCalled();
+    }
   });
 });
 

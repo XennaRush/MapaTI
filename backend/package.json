@@ -13,6 +13,7 @@
     "dev": "node --watch src/server.js",
     "db:check": "node src/scripts/check-neo4j.js",
     "db:init": "node src/scripts/init-neo4j.js",
+    "users:create": "node src/scripts/create-user-account.js",
     "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
@@ -20,6 +21,7 @@
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "helmet": "^8.3.0",
-    "neo4j-driver": "^6.3.2"
+    "neo4j-driver": "^6.3.2",
+    "openid-client": "^6.9.1"
   }
 }
