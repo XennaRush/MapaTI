@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { authorize, createSecureRouter, publicAccess } from '../security/authorize.js';
 
 /**
  * Comprobaciones de salud.
@@ -9,8 +9,8 @@ import { Router } from 'express';
  *   conectividad con Neo4j y agente del servidor.
  */
 export function createPublicHealthRouter() {
-  const router = Router();
-  router.get('/', (req, res) => {
+  const router = createSecureRouter();
+  router.get('/', publicAccess, (req, res) => {
     res.json({ status: 'ok', service: 'mapati-backend', timestamp: new Date().toISOString() });
   });
   return router;
@@ -18,8 +18,8 @@ export function createPublicHealthRouter() {
 
 /** @param {() => Promise<{ agent: string }>} checkConnection */
 export function createNeo4jHealthRouter(checkConnection) {
-  const router = Router();
-  router.get('/', async (req, res) => {
+  const router = createSecureRouter();
+  router.get('/', authorize('system:health'), async (req, res) => {
     try {
       const info = await checkConnection();
       res.json({

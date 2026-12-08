@@ -1,6 +1,6 @@
 # Inventario de operaciones y matriz de permisos V1
 
-**Estado: diseño.** No hay autenticación ni autorización implementadas: hoy **cualquier cliente con acceso de red al backend puede ejecutar los 33 endpoints** (hecho verificado en `backend/src/app.js`: no hay middleware de identidad; CORS no es un control de acceso).
+**Estado: implementada en el código (RBAC V1).** Esta matriz es la autoridad: `backend/src/security/policy.js` la transcribe y `backend/test/security/policy.test.js` comprueba que coincidan. Cada endpoint de §3 declara su permiso con `authorize(...)`; las diferencias con el diseño original están en §5.1. El inventario de §1 describe el estado anterior a la autenticación (auditoría de diseño del 2026-12-07).
 
 Convenciones: **H** = hecho verificado en el código (ruta y archivo), **I** = inferencia, **R** = recomendación.
 
@@ -99,14 +99,14 @@ No se crea un rol «auditor»: la auditoría la consulta `admin`. Si en el futur
 | 31, 32 | `POST /api/technicians/:id/deactivate` · `/reactivate` | `technicians:lifecycle` | ✘ | ✘ | ✔ |
 | 33 | `GET /api/dashboard/summary` | `dashboard:read` | ✔ | ✔ | ✔ |
 | futuro (fuera del alcance académico) | `/api/admin/users…` | `users:admin` | ✘ | ✘ | ✔ |
-| futuro | `/api/admin/audit…` | `audit:read` | ✘ | ✘ | ✔ |
-| futuro | `GET /api/me` | autenticado | ✔ | ✔ | ✔ |
+| 34 | `GET /api/audit-events` (el diseño la llamaba `/api/admin/audit`) | `audit:read` | ✘ | ✘ | ✔ |
+| 35 | `GET /api/me` | autenticado (cualquier rol conocido) | ✔ | ✔ | ✔ |
 
 Sobre la fila 25 (asignación): el permiso no basta. La regla de negocio actual ya impide asignar a un técnico **inactivo** (H: `incident.service.js`, 409). La amenaza «asignar a técnicos no autorizados» se reduce a esa regla más el permiso `incidents:assign`; no se propone una lista de técnicos permitidos por operador (no hay requisito).
 
-D-7 (recomendación confirmada, pendiente de implementación): la eliminación física de incidentes `open` es **exclusiva de `admin`**. Un `operator` que registre un incidente por error lo comunica a un administrador. Cada eliminación deja un evento de auditoría con una copia de los campos no sensibles del incidente eliminado.
+D-7 (implementada): la eliminación física de incidentes `open` es **exclusiva de `admin`**. Un `operator` que registre un incidente por error lo comunica a un administrador. Cada eliminación deja un evento `incident.deleted` con el actor, la fecha y el id del incidente. **Desviación:** el evento no copia campos del incidente eliminado (título, descripción…): Audit Trail V1 fija los campos del evento y prohíbe el texto libre.
 
-### Contrato futuro de técnicos por rol (fase 2; hoy no cambia)
+### Contrato de técnicos por rol (implementado)
 
 | Campo | `viewer` | `operator` | `admin` |
 |---|---|---|---|
@@ -114,9 +114,9 @@ D-7 (recomendación confirmada, pendiente de implementación): la eliminación f
 | `specialty` | ✔ | ✔ | ✔ |
 | `email` | omitido (la propiedad no aparece) | ✔ | ✔ |
 
-Aplica a `GET /api/technicians` y `GET /api/technicians/:id`. Las respuestas de escritura (`POST`, `PATCH`, `deactivate`, `reactivate`) solo las reciben roles con `technicians:write`/`technicians:lifecycle` (`admin`), que ven el `email`. Al implementarlo se documentará en `docs/arquitectura/api-tecnicos.md`, y el frontend tratará `email` como opcional.
+Aplica a `GET /api/technicians` y `GET /api/technicians/:id` (y, por la misma función `presentTechnician` de `technicians.routes.js`, a las respuestas de escritura, que de todos modos solo recibe `admin`). Las respuestas de incidentes nunca incluyen el email del técnico. El frontend trata `email` como opcional y solo muestra la columna con `technicians:read-contact`.
 
-## 4. Mapa de permisos por rol (R)
+## 4. Mapa de permisos por rol (implementado)
 
 ```
 viewer   = elements:read, impact:run, incidents:read, technicians:read, dashboard:read
@@ -131,7 +131,7 @@ admin    = operator + incidents:delete, technicians:write, technicians:lifecycle
 
 Requisitos:
 
-- **Una sola fuente de verdad**: `backend/src/security/policy.js` (futuro) con el mapa rol → permisos de §4 y la tabla ruta → permiso de §3. Nada de `if (user.role === …)` en servicios o controladores.
+- **Una sola fuente de verdad**: `backend/src/security/policy.js` con el mapa rol → permisos de §4 y la tabla ruta → permiso de §3. Nada de `if (user.role === …)` en servicios o controladores.
 - **Declaración en el registro de la ruta**: `router.post('/:id/deactivate', authorize('elements:lifecycle'), rejectNonJsonBody, handler)`. El middleware consulta el mapa; el handler no sabe de roles.
 - **Denegación por defecto**, en tres capas:
   1. `authenticate` se monta **antes** de todos los routers de `/api` excepto `GET /api/health`; sin identidad válida → 401.
@@ -141,6 +141,23 @@ Requisitos:
 - **El frontend no es barrera**: solo oculta acciones según `GET /api/me` (rol y permisos efectivos). Toda decisión se repite en el backend.
 - **Errores**: 401 `{ status: 'error', message: 'Sesión no válida o caducada.' }`; 403 `{ status: 'error', message: 'No tiene permiso para realizar esta operación.' }`. Sin indicar qué permiso falta ni si el recurso existe (el 403 se decide **antes** de leer el recurso, así no revela existencia).
 - **Cuenta desactivada** = 401 aunque el token sea válido (ver `auth-architecture-v1.md`, §6).
+
+### 5.1 Implementación (RBAC V1)
+
+| Pieza | Archivo | Notas |
+|---|---|---|
+| Tabla de permisos | `backend/src/security/policy.js` | Permiso → roles, descripción y recursos. `hasPermission` deniega rol o permiso desconocido. |
+| `authorize(permiso, { resource })` | `backend/src/security/authorize.js` | Usa `req.user` de `requireAuthenticated` (rol leído de Neo4j en cada petición). Un permiso desconocido en una ruta se deniega siempre (403) y se registra un error al arrancar. |
+| Denegación por defecto | `createSecureRouter()` en el mismo archivo | **Desviación de diseño:** en lugar de un middleware final `requireAuthorizationDecision`, todos los routers usan un router seguro que antepone un 403 a cualquier ruta cuyo **primer** manejador no sea una política declarada. Efecto equivalente (una ruta nueva sin permiso falla cerrada), comprobado al registrar la ruta y no en cada petición. |
+| Rutas públicas y «solo autenticado» | `publicAccess`, `authenticated()` | Públicas: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /api/health`. Solo autenticado: `GET /api/me`. |
+| Prueba de cobertura | `backend/test/app/authorization.test.js` | Recorre el árbol de rutas de Express y exige una política conocida en cada ruta; matriz rol × endpoint completa contra la aplicación real. |
+| Email por permiso | `presentTechnician` en `technicians.routes.js` | Sin `technicians:read-contact` la propiedad no aparece. |
+| Permisos en la sesión | `GET /api/me` | Devuelve `permissions` (derivados del rol); el frontend los usa con `can(user, permiso)`. |
+| Escrituras denegadas | `authorize` + `audit.service.js` | Evento `authz.denied` (ver `docs/arquitectura/api-audit.md`, §4). |
+
+Cuerpo real de los errores: 401 `{ status: 'error', code: 'UNAUTHENTICATED', message: 'Sesión no válida o caducada. Inicie sesión de nuevo.' }`; 403 `{ status: 'error', code: 'FORBIDDEN', message: 'No tiene permiso para realizar esta operación.' }` (se añade `code` respecto al diseño).
+
+**Último administrador.** No existen endpoints de cambio de rol ni de estado de cuentas (§6, fuera del alcance). La regla se mantiene en el script de cuentas (la primera cuenta debe ser `admin`). Cualquier operación futura que cambie roles o desactive cuentas deberá comprobar, dentro de la misma transacción y de la cola global, que queda al menos un `admin` activo.
 
 ## 6. Administración de usuarios (mejora futura, fuera del alcance académico, R)
 

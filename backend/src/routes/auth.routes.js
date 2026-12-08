@@ -1,6 +1,5 @@
-import { Router } from 'express';
-
 import { clearCookieOptions, cookieNames, loginCookieOptions, readCookie, sessionCookieOptions } from '../auth/cookies.js';
+import { createSecureRouter, publicAccess } from '../security/authorize.js';
 
 /**
  * Rutas de autenticación (/auth), fuera de /api. Se sirven en el mismo origen
@@ -15,7 +14,7 @@ import { clearCookieOptions, cookieNames, loginCookieOptions, readCookie, sessio
  * en el origen de la aplicación.
  */
 export function createAuthRouter(authService, { secureCookies }) {
-  const router = Router();
+  const router = createSecureRouter();
   const { session: SESSION_COOKIE, login: LOGIN_COOKIE } = cookieNames(secureCookies);
 
   router.use((req, res, next) => {
@@ -25,7 +24,7 @@ export function createAuthRouter(authService, { secureCookies }) {
 
   const toLogin = (res, reason) => res.redirect(302, `/login?error=${encodeURIComponent(reason)}`);
 
-  router.get('/login', async (req, res) => {
+  router.get('/login', publicAccess, async (req, res) => {
     const result = await authService.startLogin(req.query.returnTo);
     if (result.kind !== 'redirect') {
       toLogin(res, result.reason);
@@ -35,7 +34,7 @@ export function createAuthRouter(authService, { secureCookies }) {
     res.redirect(302, result.url);
   });
 
-  router.get('/callback', async (req, res) => {
+  router.get('/callback', publicAccess, async (req, res) => {
     const transactionId = readCookie(req, LOGIN_COOKIE);
     // La cookie de la transacción se borra siempre: un solo uso.
     res.clearCookie(LOGIN_COOKIE, clearCookieOptions(secureCookies));
@@ -53,7 +52,7 @@ export function createAuthRouter(authService, { secureCookies }) {
     res.redirect(302, result.returnTo);
   });
 
-  router.post('/logout', async (req, res) => {
+  router.post('/logout', publicAccess, async (req, res) => {
     const { logoutUrl } = await authService.logout(readCookie(req, SESSION_COOKIE));
     res.clearCookie(SESSION_COOKIE, clearCookieOptions(secureCookies));
     res.json({ status: 'ok', data: { logoutUrl } });

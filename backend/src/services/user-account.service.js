@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictError } from '../errors/http-errors.js';
 import { withSession } from '../infrastructure/neo4j-session.js';
 import { createRunWrite } from '../infrastructure/run-write.js';
+import { SYSTEM_ACTOR } from '../validation/audit.validation.js';
 import * as userAccountRepository from '../repositories/user-account.repository.js';
 import {
   displayNameFromClaim,
@@ -62,13 +63,16 @@ export function createUserAccountService({ openSession, writeQueue, repository =
     const data = validateCreateUserAccountInput(input);
     const id = randomUUID();
     try {
-      return await runWrite(async (tx) => {
+      return await runWrite(async (tx, audit) => {
         if (await repository.identityInUse(tx, { ...data, id })) throw new ConflictError(M.IDENTITY_IN_USE);
         if (data.role !== 'admin' && (await repository.countOtherActiveAdmins(tx, id)) === 0) {
           throw new ConflictError(M.FIRST_ADMIN_REQUIRED);
         }
-        return repository.createUserAccount(tx, { id, ...data });
-      });
+        const account = await repository.createUserAccount(tx, { id, ...data });
+        // Alta por el script de cuentas: actor «system» (audit-trail-architecture-v1.md, §2).
+        audit.record({ action: 'user.created', resourceType: 'UserAccount', resourceId: id });
+        return account;
+      }, { audit: { actorId: SYSTEM_ACTOR } });
     } catch (error) {
       if (error?.code === CONSTRAINT_VIOLATION_CODE) throw new ConflictError(M.IDENTITY_IN_USE);
       throw error;

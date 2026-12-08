@@ -6,7 +6,8 @@
  *   en la cookie HttpOnly del backend (credentials: 'same-origin'); el cliente
  *   no maneja tokens. Las pruebas inyectan una URL base absoluta.
  * - Un 401 llama a `onUnauthorized` (sesión caducada o cuenta desactivada)
- *   antes de lanzar el ApiError.
+ *   antes de lanzar el ApiError. Un 403 llama a `onForbidden` (el rol pudo
+ *   cambiar: la interfaz vuelve a pedir los permisos).
  * - JSON en ambos sentidos; 204 devuelve null.
  * - Todo fallo se convierte en ApiError con un mensaje apto para la interfaz:
  *   los 4xx usan el mensaje público del backend; los 5xx y los fallos de red,
@@ -98,8 +99,9 @@ export function buildQueryString(params = {}) {
  * @param {typeof fetch} [options.fetchImpl]
  * @param {number} [options.timeoutMs]
  * @param {(path: string) => void} [options.onUnauthorized] Se llama ante una respuesta 401.
+ * @param {(path: string) => void} [options.onForbidden] Se llama ante una respuesta 403.
  */
-export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.fetch(...args), timeoutMs = DEFAULT_TIMEOUT_MS, onUnauthorized }) {
+export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.fetch(...args), timeoutMs = DEFAULT_TIMEOUT_MS, onUnauthorized, onForbidden }) {
   /**
    * @param {string} path Ruta que empieza por /api.
    * @param {{ method?: string, query?: object, body?: unknown, signal?: AbortSignal, timeoutMs?: number }} [options]
@@ -169,6 +171,8 @@ export function createApiClient({ baseUrl, fetchImpl = (...args) => globalThis.f
 
     // Sesión caducada o cuenta desactivada (también con un cuerpo que no sea JSON).
     if (response.status === 401) onUnauthorized?.(path);
+    // Permiso denegado: quizá el rol cambió en el backend.
+    if (response.status === 403) onForbidden?.(path);
 
     let parsed = null;
     if (text !== '') {

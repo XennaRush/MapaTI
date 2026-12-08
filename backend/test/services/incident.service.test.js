@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { AUDIT_QUERIES } from '../../src/repositories/audit.repository.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../src/errors/http-errors.js';
 import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS, WriteQueue } from '../../src/infrastructure/write-queue.js';
 import { INCIDENT_QUERIES as Q } from '../../src/repositories/incident.repository.js';
@@ -9,6 +10,7 @@ import {
   INCIDENT_MESSAGES as M,
   transitionConflictMessage,
 } from '../../src/services/incident.service.js';
+import { TEST_ACTOR } from '../helpers/test-actor.js';
 import { createFakeDb, scriptedQueries } from '../helpers/fake-neo4j.js';
 import { clockAt, createIncidentGraph } from '../helpers/fake-incident-graph.js';
 
@@ -74,11 +76,12 @@ function spyQueue() {
 function setup({ onRun, dbOptions = {}, queue = spyQueue() } = {}) {
   const graph = createIncidentGraph(initialGraph());
   const db = createFakeDb({ onRun: onRun ?? graph.onRun, ...dbOptions });
-  const service = createIncidentService({ openSession: db.openSession, writeQueue: queue });
+  const service = createIncidentService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
   return { service, db, graph, queue };
 }
 
-const queriesRun = (db) => db.calls.runs.map((r) => Object.keys(Q).find((k) => Q[k] === r.query) ?? 'LIST');
+/** Consultas ejecutadas, por nombre; el alta del AuditEvent aparece como 'AUDIT_EVENT'. */
+const queriesRun = (db) => db.calls.runs.map((r) => (r.query === AUDIT_QUERIES.CREATE_AUDIT_EVENT ? 'AUDIT_EVENT' : Object.keys(Q).find((k) => Q[k] === r.query) ?? 'LIST'));
 
 function httpError(Type, message) {
   return (error) => {
@@ -112,7 +115,9 @@ describe('createIncident', () => {
     assert.equal(db.calls.executeWrite.length, 1);
     assert.equal(db.calls.executeWrite[0].config.timeout, NEO4J_WRITE_TRANSACTION_TIMEOUT_MS);
     assert.equal(db.calls.sessionsClosed, db.calls.sessionsOpened);
-    assert.deepEqual(queriesRun(db), ['CREATE_INCIDENT', 'FIND_INCIDENT_BY_ID']);
+    assert.deepEqual(queriesRun(db), ['CREATE_INCIDENT', 'FIND_INCIDENT_BY_ID', 'AUDIT_EVENT']);
+    assert.deepEqual(db.calls.committedAuditEvents.map((e) => [e.action, e.resourceType, e.resourceId]),
+      [['incident.created', 'Incident', incident.id]]);
     assert.equal(graph.elements.get(EL_ACTIVE).status, 'active'); // el elemento no se modifica
   });
 
@@ -513,7 +518,7 @@ describe('errores dentro de la transacción (reversión)', () => {
         close: () => session.close(),
       };
     };
-    const service = createIncidentService({ openSession, writeQueue: new WriteQueue() });
+    const service = createIncidentService({ openSession, writeQueue: new WriteQueue() }).forActor(TEST_ACTOR);
     return { service, graph, rollbacks: () => rollbacks };
   }
 
@@ -598,7 +603,7 @@ describe('concurrencia en una instancia (cola global real)', () => {
         close: () => session.close(),
       };
     };
-    const service = createIncidentService({ openSession: slowOpen, writeQueue: new WriteQueue() });
+    const service = createIncidentService({ openSession: slowOpen, writeQueue: new WriteQueue() }).forActor(TEST_ACTOR);
     await Promise.allSettled([
       service.startIncident(I_OPEN),
       service.updateIncident(I_PROGRESS, { title: 'y' }),

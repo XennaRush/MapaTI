@@ -83,16 +83,31 @@ Cada funcionalidad vive en `features/<nombre>/`, con sus componentes, hooks y es
 | `/technicians` | (Carga diferida, como `/technicians/new` y `/technicians/:id`.) Listado de técnicos con búsqueda por nombre, filtro de estado, orden y paginación en la URL | `GET /api/technicians` |
 | `/technicians/new` | Registro de un técnico | `POST /api/technicians` |
 | `/technicians/:id` | Detalle: edición, desactivar y reactivar | `GET` y `PATCH /api/technicians/:id`; `POST /api/technicians/:id/deactivate` \| `reactivate` |
+| `/audit` | (Carga diferida; solo `audit:read`, es decir, `admin`.) Registro de auditoría: tabla de eventos con fecha, usuario (nombre visible, nunca email), acción, recurso, id y resultado; filtros por usuario, acción, recurso, id, resultado y rango de fechas en la URL; paginación del backend. Solo lectura | `GET /api/audit-events` (`api-audit.md`) |
 | `*` | Página no encontrada | ninguna |
 
-Todas las rutas salvo `/login` están dentro de `RequireAuth` (`src/features/auth/`): sin sesión llevan a `/login?returnTo=<ruta>`. Sin restricciones por rol en esta fase. Detalle en `api-autenticacion.md`.
+Todas las rutas salvo `/login` están dentro de `RequireAuth` (`src/features/auth/`): sin sesión llevan a `/login?returnTo=<ruta>`. Detalle en `api-autenticacion.md`.
 
-La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/health/neo4j` (cada 30 s) para el indicador de conexión. Usa la misma caché que el panel. También muestra el usuario de la sesión (nombre y rol) y el botón «Cerrar sesión».
+La barra superior consulta en todas las páginas `GET /api/health` y, solo con `system:health`, `GET /api/health/neo4j` (cada 30 s) para el indicador de conexión. Usa la misma caché que el panel. También muestra el usuario de la sesión (nombre y rol) y el botón «Cerrar sesión».
+
+### Permisos por rol (RBAC V1)
+
+La autoridad es siempre el backend; el frontend solo evita mostrar lo que el rol no puede hacer.
+
+- **`can(user, permiso)`** (`src/features/auth/permissions.js`) es la única comprobación: usa la lista `permissions` de `GET /api/me` (nunca deduce permisos del nombre del rol). `useCan()` la expone a los componentes. Un usuario sin sesión o un permiso desconocido → `false`.
+- **Rutas:** cada página está envuelta en `RequirePermission` (`routes.jsx`, `withPermission`) con el permiso de su módulo (`app/modules.js`) o de la acción (`/elements/new` → `elements:write`, `/technicians/new` → `technicians:write`, `/audit` → `audit:read`…). Sin permiso, una URL escrita a mano muestra `ForbiddenPage` («No tiene permiso para acceder a esta página», enlace al panel) y no se hace ninguna petición de la página.
+- **Navegación:** la barra lateral y los accesos rápidos del panel se filtran con `can`; «Auditoría» (sección «Administración») solo aparece con `audit:read`.
+- **Acciones ocultas sin permiso:** alta, edición y ciclo de vida de elementos; agregar o quitar dependencias y conexiones (`relationships:write`); registrar, editar y cambiar de estado incidentes; eliminar incidentes (`incidents:delete`, solo `admin`); asignar técnico (`incidents:assign`); alta, edición y ciclo de vida de técnicos (`technicians:write` / `lifecycle`, solo `admin`). Las columnas «Acciones» desaparecen si no queda ninguna acción.
+- **Email de técnicos:** columna y fila «Email» solo con `technicians:read-contact`; a `viewer` el backend ya no envía la propiedad.
+- **Neo4j:** sin `system:health` (`viewer`) no se consulta `/api/health/neo4j` ni se muestran su indicador ni su tarjeta.
+- **Caché entre usuarios:** `watchSessionUser` (`session.js`, montado en `AppProviders`) elimina todos los datos protegidos de la caché cuando cambia el usuario de la sesión o se cierra. Además, un `403` de cualquier petición (salvo `/api/me`) invalida `['auth', 'me']` (`onForbidden` del cliente): si el rol cambió, la interfaz se ajusta sin recargar.
+- Pruebas: `src/features/auth/Rbac.test.jsx`, `src/features/audit/AuditPage.test.jsx` y los contratos de permisos y auditoría en `src/services/api/contracts.test.js` (comparan con `backend/src/security/policy.js` y `audit.validation.js`).
 
 ## Cliente HTTP (`src/services/api/client.js`)
 
 - **Mismo origen (Authentication Foundation V1):** la aplicación usa la URL base `''` (rutas relativas `/api/...` y `/auth/...`) con `credentials: 'same-origin'`; Vite (desarrollo) o el proxy inverso (producción) las reenvían al backend. La sesión viaja en la cookie `HttpOnly` del backend: el cliente no maneja tokens. `VITE_API_BASE_URL` y `config.js` se eliminaron. Una URL base `null` (solo en pruebas) sigue produciendo el error `config` sin llamadas de red.
 - **401:** antes de lanzar el `ApiError`, el cliente llama a `onUnauthorized`, que marca la sesión como cerrada; la protección de rutas lleva a `/login` (ver `api-autenticacion.md`, «Frontend»).
+- **403:** el cliente llama a `onForbidden` (vuelve a consultar `/api/me`, ver «Permisos por rol») y lanza el `ApiError` con el mensaje del backend.
 - **Inyección:** el cliente llega a los hooks por contexto (`ApiClientProvider`). Las pruebas pasan uno con un `fetch` simulado. La aplicación no contiene mocks.
 - **Peticiones:** envían `Accept: application/json`. Solo se añade `Content-Type: application/json` cuando hay cuerpo, así que los GET y los `POST` sin cuerpo (desactivar, reactivar) son peticiones CORS «simples» (sin *preflight*). `PATCH` y los `POST` con JSON sí generan *preflight*, que el backend atiende (ver «CORS y origen»). Los parámetros `undefined`, `null` o vacíos no se envían.
 - **Respuestas:** cuerpo JSON. `204` y cuerpos vacíos devuelven `null`.
@@ -568,7 +583,7 @@ npm run test:watch
 - Incidentes: sin historial de transiciones (el backend no lo guarda), escrituras no ejecutadas contra AuraDB en esta fase. Limitaciones completas en `incidents-ui.md`.
 - Análisis de impacto: resultado de una ejecución (no se actualiza solo); el truncamiento no indica cuántos afectados faltan; los afectados fuera del mapa no se dibujan. Limitaciones completas en `impact-analysis-ui.md`.
 - Explorador gráfico: solo consulta. No es una fotografía simultánea de la infraestructura (consultas por elemento, actualización manual) y no tiene límite visual. Limitaciones completas en `graph-explorer.md`.
-- Autenticación (Authentication Foundation V1): pantalla `/login`, todas las páginas protegidas y «Cerrar sesión»; **sin restricciones por rol** (RBAC pendiente): cualquier cuenta autenticada ve y modifica todo. Detalle en `api-autenticacion.md`.
+- Autenticación (Authentication Foundation V1): pantalla `/login`, todas las páginas protegidas y «Cerrar sesión». Restricciones por rol (RBAC V1) y página `/audit` (Audit Trail V1): ver «Permisos por rol». Detalle en `api-autenticacion.md` y `api-audit.md`.
 - Panel operativo: no se actualiza solo (sin sondeo; «Actualizar» o invalidación tras escrituras de esta pestaña). Los cambios hechos desde otra pestaña u otro usuario se ven al refrescar o cuando la caché caduca (30 s) y se vuelve al panel. «Activos» y «Activos sin técnico» no enlazan a un listado: `/incidents` no tiene esos filtros. Limitaciones del endpoint en `api-dashboard.md`.
 - La búsqueda distingue acentos (comportamiento del backend: «avila» no encuentra «Ávila»).
 - Sin linter.

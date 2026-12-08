@@ -45,7 +45,57 @@ export const EXPECTED_CONSTRAINTS = Object.freeze([
     properties: ['issuer', 'subject'],
     cypher: 'CREATE CONSTRAINT user_account_identity_unique IF NOT EXISTS FOR (u:UserAccount) REQUIRE (u.issuer, u.subject) IS UNIQUE',
   },
+  // Modelo v0.4: registro de auditoría.
+  {
+    name: 'audit_event_id_unique',
+    label: 'AuditEvent',
+    properties: ['id'],
+    cypher: 'CREATE CONSTRAINT audit_event_id_unique IF NOT EXISTS FOR (a:AuditEvent) REQUIRE a.id IS UNIQUE',
+  },
 ]);
+
+/**
+ * Índices de consulta del registro de auditoría (modelo v0.4, AuditEvent):
+ * filtros por actor, por fecha (orden) y por recurso. Índices RANGE aditivos
+ * e idempotentes (IF NOT EXISTS).
+ */
+export const EXPECTED_INDEXES = Object.freeze([
+  {
+    name: 'audit_event_actor_id',
+    label: 'AuditEvent',
+    properties: ['actorId'],
+    cypher: 'CREATE INDEX audit_event_actor_id IF NOT EXISTS FOR (a:AuditEvent) ON (a.actorId)',
+  },
+  {
+    name: 'audit_event_occurred_at',
+    label: 'AuditEvent',
+    properties: ['occurredAt'],
+    cypher: 'CREATE INDEX audit_event_occurred_at IF NOT EXISTS FOR (a:AuditEvent) ON (a.occurredAt)',
+  },
+  {
+    name: 'audit_event_resource',
+    label: 'AuditEvent',
+    properties: ['resourceType', 'resourceId'],
+    cypher: 'CREATE INDEX audit_event_resource IF NOT EXISTS FOR (a:AuditEvent) ON (a.resourceType, a.resourceId)',
+  },
+]);
+
+/**
+ * Un índice existente es equivalente al esperado si es RANGE, sobre nodos, con
+ * esa única etiqueta y esas propiedades en el mismo orden, y no pertenece a una
+ * restricción (los índices de respaldo de las restricciones no cuentan).
+ */
+export function isEquivalentIndex(index, expected) {
+  return (
+    index.type === 'RANGE' &&
+    index.entityType === 'NODE' &&
+    !index.owningConstraint &&
+    index.labels.length === 1 &&
+    index.labels[0] === expected.label &&
+    index.properties.length === expected.properties.length &&
+    index.properties.every((property, i) => property === expected.properties[i])
+  );
+}
 
 /**
  * Valores de la columna `type` de SHOW CONSTRAINTS que corresponden a una
@@ -83,14 +133,14 @@ function describe(constraint) {
  * - 'conflict':   el nombre esperado está ocupado por una restricción distinta.
  * - 'missing':    no existe nada equivalente; hay que crearla.
  */
-export function classify(expected, constraints) {
+export function classify(expected, constraints, { equivalent = isEquivalent, noun = 'restricción' } = {}) {
   const byName = constraints.find((c) => c.name === expected.name);
-  const equivalents = constraints.filter((c) => isEquivalent(c, expected));
+  const equivalents = constraints.filter((c) => equivalent(c, expected));
 
-  if (byName && !isEquivalent(byName, expected)) {
+  if (byName && !equivalent(byName, expected)) {
     return {
       status: 'conflict',
-      detail: `el nombre "${expected.name}" corresponde a otra restricción: ${describe(byName)}`,
+      detail: `el nombre "${expected.name}" corresponde a otro elemento del esquema (${noun}): ${describe(byName)}`,
     };
   }
   if (byName) {
@@ -98,12 +148,21 @@ export function classify(expected, constraints) {
   }
   if (equivalents.length > 0) {
     const names = equivalents.map((c) => `"${c.name}"`).join(', ');
-    return { status: 'equivalent', detail: `cubierta por restricción equivalente con otro nombre: ${names}` };
+    return { status: 'equivalent', detail: `cubierta por ${noun} equivalente con otro nombre: ${names}` };
   }
   return { status: 'missing', detail: 'no existe' };
+}
+
+/** Clasificación de un índice esperado frente a SHOW INDEXES (mismos estados que classify). */
+export function classifyIndex(expected, indexes) {
+  return classify(expected, indexes, { equivalent: isEquivalentIndex, noun: 'índice' });
 }
 
 export function label(expected) {
   const props = expected.properties.length === 1 ? expected.properties[0] : `(${expected.properties.join(', ')})`;
   return `${expected.name} -> (:${expected.label}).${props} IS UNIQUE`;
+}
+
+export function indexLabel(expected) {
+  return `${expected.name} -> INDEX (:${expected.label})(${expected.properties.join(', ')})`;
 }

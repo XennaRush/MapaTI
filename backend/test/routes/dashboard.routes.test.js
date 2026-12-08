@@ -7,6 +7,7 @@ import express from 'express';
 import { errorHandler, notFoundHandler } from '../../src/middleware/error-handler.js';
 import { createDashboardRouter } from '../../src/routes/dashboard.routes.js';
 import { createDashboardService } from '../../src/services/dashboard.service.js';
+import { asUser } from '../helpers/test-actor.js';
 import { createDashboardGraph, GRAPH, T } from '../helpers/fake-dashboard-graph.js';
 import { createFakeDb } from '../helpers/fake-neo4j.js';
 
@@ -29,6 +30,7 @@ function reset(graph = GRAPH, dbOptions = {}) {
 function buildApp() {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
+  app.use(asUser());
   app.use('/api/dashboard', createDashboardRouter({ getSummary: (...args) => current.getSummary(...args) }));
   app.use(notFoundHandler);
   app.use(errorHandler);

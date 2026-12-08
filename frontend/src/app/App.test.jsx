@@ -8,16 +8,17 @@ import { MODULES } from './modules.js';
 import { shouldRetry } from './queryClient.js';
 
 describe('Navegación', () => {
-  it('la barra lateral lista los seis módulos, todos disponibles', async () => {
+  it('la barra lateral (admin) lista los siete módulos, todos disponibles, Auditoría incluida', async () => {
     renderApp('/');
     const nav = screen.getByRole('navigation', { name: 'Navegación principal' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/', '/elements', '/relationships', '/impact', '/incidents', '/technicians']);
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/', '/elements', '/relationships', '/impact', '/incidents', '/technicians', '/audit']);
     expect(within(nav).queryByText('Pronto')).not.toBeInTheDocument();
   });
 
-  it('los seis módulos están disponibles (Técnicos incluido)', () => {
-    expect(MODULES.filter((m) => m.available).map((m) => m.key)).toEqual(['dashboard', 'elements', 'relationships', 'impact', 'incidents', 'technicians']);
+  it('los siete módulos están disponibles (Técnicos y Auditoría incluidos) y cada uno declara su permiso', () => {
+    expect(MODULES.filter((m) => m.available).map((m) => m.key)).toEqual(['dashboard', 'elements', 'relationships', 'impact', 'incidents', 'technicians', 'audit']);
+    for (const m of MODULES) expect(typeof m.permission).toBe('string');
     expect(MODULES.filter((m) => !m.available)).toEqual([]);
   });
 
@@ -84,16 +85,16 @@ describe('Panel', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('accesos rápidos a los cinco módulos restantes, todos disponibles', async () => {
+  it('accesos rápidos (admin) a los seis módulos restantes, todos disponibles', async () => {
     renderApp('/');
     await screen.findByText('mapati-backend');
     const quick = screen.getByRole('navigation', { name: 'Accesos rápidos' });
-    expect(within(quick).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/elements', '/relationships', '/impact', '/incidents', '/technicians']);
+    expect(within(quick).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/elements', '/relationships', '/impact', '/incidents', '/technicians', '/audit']);
     for (const m of MODULES.filter((x) => x.key !== 'dashboard')) {
       expect(screen.getByText(m.summary)).toBeInTheDocument();
     }
     expect(screen.queryByText('En desarrollo')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Disponible')).toHaveLength(5);
+    expect(screen.getAllByText('Disponible')).toHaveLength(6);
   });
 });
 

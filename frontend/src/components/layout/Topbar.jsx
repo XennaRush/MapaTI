@@ -43,7 +43,7 @@ export function Topbar() {
       <div className={styles.topbarEnd}>
         <div className={styles.connection} role="group" aria-label="Estado de conexión">
           <Signal label="Backend" state={backendState} />
-          <Signal label="Neo4j" state={neo4jState} />
+          {neo4j.allowed && <Signal label="Neo4j" state={neo4jState} />}
         </div>
         <UserMenu />
       </div>

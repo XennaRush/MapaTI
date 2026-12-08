@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError } from '../errors/http-errors.js';
 import { withSession } from '../infrastructure/neo4j-session.js';
 import { createRunWrite } from '../infrastructure/run-write.js';
 import * as elementRepository from '../repositories/element.repository.js';
+import { bindActor } from '../security/actor.js';
 import {
   validateCreateElementInput,
   validateElementId,
@@ -21,6 +22,10 @@ import {
  * - repository: acceso a datos (por defecto, repositories/element.repository.js).
  *
  * La instancia real se construye en app.js con el driver compartido y la cola global.
+ *
+ * Escrituras auditadas (modelo v0.4): cada una recibe el contexto del actor
+ * (`service.forActor({ actorId, requestId })`, security/actor.js) y declara su
+ * AuditEvent dentro de la misma transacción (runWrite con `audit`).
  */
 const LOG_TAG = 'elements';
 
@@ -46,13 +51,17 @@ export function createElementService({ openSession, writeQueue, repository = ele
    * 3. Escritura en una única transacción con tiempo máximo.
    * 4. Cierre de la sesión y liberación de la cola, con éxito o con error.
    */
-  async function createElement(input) {
+  async function createElement(actor, input) {
     const data = validateCreateElementInput(input);
     // El id se genera fuera de la función transaccional: si executeWrite reintenta,
     // usa el mismo y el MERGE del repositorio devuelve el nodo ya creado (idempotencia).
     const id = randomUUID();
 
-    return runWrite((tx) => repository.createElement(tx, { id, ...data }));
+    return runWrite(async (tx, audit) => {
+      const element = await repository.createElement(tx, { id, ...data });
+      audit.record({ action: 'element.created', resourceType: 'Element', resourceId: id });
+      return element;
+    }, { audit: actor });
   }
 
   /** Consulta un elemento por id. Es una lectura: no pasa por la cola. */
@@ -101,15 +110,17 @@ export function createElementService({ openSession, writeQueue, repository = ele
    * como inactivos. No cambia status ni relaciones; actualiza updatedAt.
    * Última escritura gana: no hay control optimista de concurrencia.
    */
-  async function updateElement(rawId, input) {
+  async function updateElement(actor, rawId, input) {
     const id = validateElementId(rawId);
     const changes = validateUpdateElementInput(input);
 
-    const element = await runWrite((tx) => repository.updateElement(tx, id, changes));
-    if (!element) {
-      throw new NotFoundError(NOT_FOUND_MESSAGE);
-    }
-    return element;
+    return runWrite(async (tx, audit) => {
+      const element = await repository.updateElement(tx, id, changes);
+      // Dentro de la transacción: sin elemento no hay escritura ni evento (404).
+      if (!element) throw new NotFoundError(NOT_FOUND_MESSAGE);
+      audit.record({ action: 'element.updated', resourceType: 'Element', resourceId: id });
+      return element;
+    }, { audit: actor });
   }
 
   /**
@@ -118,11 +129,11 @@ export function createElementService({ openSession, writeQueue, repository = ele
    * y escritura protegida ocurren en la misma transacción.
    * @returns {Promise<{ element: object, warnings: object[] }>}
    */
-  async function deactivateElement(rawId, body) {
+  async function deactivateElement(actor, rawId, body) {
     const id = validateElementId(rawId);
     validateEmptyBody(body);
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await repository.getDeactivationState(tx, id);
       if (!state) throw new NotFoundError(NOT_FOUND_MESSAGE);
       if (state.status === 'inactive') throw new ConflictError('El elemento ya está inactivo.');
@@ -130,9 +141,10 @@ export function createElementService({ openSession, writeQueue, repository = ele
 
       const element = await repository.deactivateElement(tx, id);
       if (!element) throw new ConflictError(STATE_CHANGED_MESSAGE);
+      audit.record({ action: 'element.deactivated', resourceType: 'Element', resourceId: id });
 
       return { element, warnings: buildDeactivationWarnings(state) };
-    });
+    }, { audit: actor });
   }
 
   /**
@@ -141,11 +153,11 @@ export function createElementService({ openSession, writeQueue, repository = ele
    * conservadas, que vuelven a participar en las consultas.
    * @returns {Promise<{ element: object, warnings: object[] }>}
    */
-  async function reactivateElement(rawId, body) {
+  async function reactivateElement(actor, rawId, body) {
     const id = validateElementId(rawId);
     validateEmptyBody(body);
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await repository.getReactivationState(tx, id);
       if (!state) throw new NotFoundError(NOT_FOUND_MESSAGE);
       if (state.status === 'active') throw new ConflictError('El elemento ya está activo.');
@@ -166,19 +178,16 @@ export function createElementService({ openSession, writeQueue, repository = ele
 
       const element = await repository.reactivateElement(tx, id);
       if (!element) throw new ConflictError(STATE_CHANGED_MESSAGE);
+      audit.record({ action: 'element.reactivated', resourceType: 'Element', resourceId: id });
 
       return { element, warnings: buildReactivationWarnings(state) };
-    });
+    }, { audit: actor });
   }
 
-  return Object.freeze({
-    createElement,
-    getElementById,
-    listElements,
-    updateElement,
-    deactivateElement,
-    reactivateElement,
-  });
+  return bindActor(
+    { getElementById, listElements },
+    { createElement, updateElement, deactivateElement, reactivateElement },
+  );
 }
 
 /** Metadatos de paginación. Una página fuera de rango no es un error. */

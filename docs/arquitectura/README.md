@@ -1,12 +1,13 @@
 # Arquitectura
 
-Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + Express sobre Neo4j AuraDB), el frontend (React + Vite), su arquitectura operativa y las decisiones técnicas aprobadas. El modelo de datos está en `docs/modelo-datos/`. La arquitectura de seguridad está en `docs/seguridad/`: la autenticación (Authentication Foundation V1) está implementada; la autorización por roles (RBAC) y la auditoría, pendientes.
+Documentación de la arquitectura de MapaTI: el backend (API REST con Node.js + Express sobre Neo4j AuraDB), el frontend (React + Vite), su arquitectura operativa y las decisiones técnicas aprobadas. El modelo de datos está en `docs/modelo-datos/`. La arquitectura de seguridad está en `docs/seguridad/`: la autenticación (Authentication Foundation V1), la autorización por roles (RBAC V1) y la auditoría (Audit Trail V1) están implementadas en el código; quedan pendientes la configuración y prueba de Auth0 real y la migración en AuraDB.
 
 ## Documentos
 
 | Documento | Contenido |
 |---|---|
-| `api-autenticacion.md` | Autenticación (Authentication Foundation V1): `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /api/me`, protección de `/api` (`requireAuthenticated`), mismo origen (CSRF), sesiones, cookies, configuración y limitaciones. RBAC y auditoría pendientes. |
+| `api-autenticacion.md` | Autenticación (Authentication Foundation V1): `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /api/me`, protección de `/api` (`requireAuthenticated`), permisos por rol (`authorize`), mismo origen (CSRF), sesiones, cookies, configuración y limitaciones. |
+| `api-audit.md` | Auditoría (Audit Trail V1): eventos registrados, garantías (misma transacción, fallo cerrado; `authz.denied` con fallo abierto), `GET /api/audit-events` (solo `admin`), esquema e interfaz `/audit`. |
 | `cola-escritura.md` | Cola global de escritura (`writeQueue`) y helper común `runWrite`. |
 | `api-elementos.md` | API de `Element`. |
 | `api-relaciones.md` | API de `DEPENDS_ON` y `CONNECTED_TO`. |

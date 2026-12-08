@@ -7,6 +7,7 @@ import { ElementStatusBadge } from '../../components/common/StatusBadge.jsx';
 import { ErrorState, Skeleton } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { formatDateTime, kindLabel } from '../../utils/format.js';
+import { useCan } from '../auth/permissions.js';
 import { ElementRelationships } from '../relationships/ElementRelationships.jsx';
 import { ElementForm } from './ElementForm.jsx';
 import { buildUpdatePayload, formValuesFromElement } from './elementForm.js';
@@ -59,8 +60,12 @@ export function ElementDetailPage() {
 }
 
 function ElementDetail({ element, startEditing, fromSearch }) {
+  const can = useCan();
+  const canEdit = can('elements:write');
+  const canLifecycle = can('elements:lifecycle');
   // Al editar se fija la versión de partida: los cambios se calculan sobre lo que el usuario vio.
-  const [editBase, setEditBase] = useState(startEditing ? element : null);
+  // Sin elements:write no se entra en edición aunque la navegación lo pida.
+  const [editBase, setEditBase] = useState(startEditing && canEdit ? element : null);
   const [notice, setNotice] = useState(null);
   const update = useUpdateElement();
   const status = useElementStatusAction();
@@ -114,19 +119,23 @@ function ElementDetail({ element, startEditing, fromSearch }) {
             </h1>
             {!editing && (
               <div className={styles.detailActions} role="group" aria-label="Acciones del elemento">
-                <button type="button" className={common.button} onClick={startEdit} disabled={statusPending}>
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  className={`${common.button} ${element.status === 'active' ? '' : common.buttonPrimary}`}
-                  onClick={() => status.start(element)}
-                  disabled={statusPending}
-                >
-                  {element.status === 'active'
-                    ? (statusPending ? 'Desactivando…' : 'Desactivar')
-                    : (statusPending ? 'Reactivando…' : 'Reactivar')}
-                </button>
+                {canEdit && (
+                  <button type="button" className={common.button} onClick={startEdit} disabled={statusPending}>
+                    Editar
+                  </button>
+                )}
+                {canLifecycle && (
+                  <button
+                    type="button"
+                    className={`${common.button} ${element.status === 'active' ? '' : common.buttonPrimary}`}
+                    onClick={() => status.start(element)}
+                    disabled={statusPending}
+                  >
+                    {element.status === 'active'
+                      ? (statusPending ? 'Desactivando…' : 'Desactivar')
+                      : (statusPending ? 'Reactivando…' : 'Reactivar')}
+                  </button>
+                )}
                 <Link to={`/relationships?rootId=${element.id}`} className={common.button}>
                   <Icon name="relationships" size={16} />
                   Explorar en mapa
@@ -135,10 +144,12 @@ function ElementDetail({ element, startEditing, fromSearch }) {
                   <Icon name="impact" size={16} />
                   Analizar impacto
                 </Link>
-                <Link to={`/incidents/new?elementId=${element.id}`} className={common.button}>
-                  <Icon name="incidents" size={16} />
-                  Registrar incidente
-                </Link>
+                {can('incidents:write') && (
+                  <Link to={`/incidents/new?elementId=${element.id}`} className={common.button}>
+                    <Icon name="incidents" size={16} />
+                    Registrar incidente
+                  </Link>
+                )}
               </div>
             )}
           </div>

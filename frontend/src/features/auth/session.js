@@ -13,8 +13,11 @@ export const SESSION_QUERY_KEY = Object.freeze(['auth', 'me']);
 const ROLES = new Set(['admin', 'operator', 'viewer']);
 
 /**
- * GET /api/me. Devuelve { id, displayName, role }, o null si no hay sesión
- * (401). Cualquier otro fallo se propaga como ApiError.
+ * GET /api/me. Devuelve { id, displayName, role, permissions }, o null si no
+ * hay sesión (401). Cualquier otro fallo se propaga como ApiError.
+ *
+ * `permissions` es la lista que el backend deriva del rol (RBAC V1); se
+ * conservan solo cadenas. El frontend no la calcula ni la amplía.
  */
 export async function getCurrentUser(client, { signal } = {}) {
   let body;
@@ -25,10 +28,11 @@ export async function getCurrentUser(client, { signal } = {}) {
     throw error;
   }
   const user = body?.data;
-  if (body?.status !== 'ok' || typeof user?.id !== 'string' || typeof user.displayName !== 'string' || !ROLES.has(user.role)) {
+  if (body?.status !== 'ok' || typeof user?.id !== 'string' || typeof user.displayName !== 'string' || !ROLES.has(user.role)
+    || !Array.isArray(user.permissions) || !user.permissions.every((p) => typeof p === 'string')) {
     throw unexpectedResponse();
   }
-  return { id: user.id, displayName: user.displayName, role: user.role };
+  return { id: user.id, displayName: user.displayName, role: user.role, permissions: Object.freeze([...user.permissions]) };
 }
 
 /**
@@ -51,6 +55,36 @@ export function markSignedOut(queryClient) {
 export function removeProtectedData(queryClient) {
   queryClient.cancelQueries({ predicate: (q) => q.queryKey[0] !== 'auth' });
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth' });
+}
+
+/**
+ * Datos protegidos por usuario: si la sesión pasa a ser de OTRO usuario (otra
+ * cuenta en la misma pestaña, sin recargar), se eliminan de la caché todos los
+ * datos del anterior antes de mostrar nada. Devuelve la función para dejar de
+ * observar.
+ */
+export function watchSessionUser(queryClient) {
+  let lastUserId = queryClient.getQueryData(SESSION_QUERY_KEY)?.id ?? null;
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.query.queryKey[0] !== SESSION_QUERY_KEY[0] || event.query.queryKey[1] !== SESSION_QUERY_KEY[1]) return;
+    const userId = event.query.state.data?.id ?? null;
+    if (userId === lastUserId) return;
+    if (lastUserId !== null || userId === null) removeProtectedData(queryClient);
+    lastUserId = userId;
+  });
+}
+
+/**
+ * Reacción del cliente HTTP a un 403: el rol de la cuenta pudo cambiar desde
+ * que se cargó la sesión. Se vuelve a pedir GET /api/me para que la interfaz
+ * muestre los permisos actuales. Un 403 de la propia /api/me no se reintenta
+ * (evita un bucle).
+ */
+export function createForbiddenHandler(getQueryClient) {
+  return (path) => {
+    if (path === '/api/me') return;
+    getQueryClient()?.invalidateQueries({ queryKey: SESSION_QUERY_KEY, exact: true });
+  };
 }
 
 /**

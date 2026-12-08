@@ -1,13 +1,14 @@
 import { closeDriver, getDatabaseName, getDriver } from '../config/neo4j.js';
-import { classify, EXPECTED_CONSTRAINTS, label } from './neo4j-constraints.js';
+import { classify, classifyIndex, EXPECTED_CONSTRAINTS, EXPECTED_INDEXES, indexLabel, label } from './neo4j-constraints.js';
 
 /**
  * Inicializa las restricciones de unicidad del modelo de grafo v0.3 (sección 6.1)
- * y las de UserAccount del modelo v0.4 (lista en neo4j-constraints.js).
+ * y las de UserAccount y AuditEvent del modelo v0.4, más los índices de consulta
+ * de AuditEvent (listas en neo4j-constraints.js).
  *
- * Solo ejecuta sentencias de esquema (CREATE CONSTRAINT ... IF NOT EXISTS) y
- * consultas de lectura (SHOW CONSTRAINTS). No crea, modifica ni elimina nodos,
- * relaciones ni restricciones existentes.
+ * Solo ejecuta sentencias de esquema (CREATE CONSTRAINT/INDEX ... IF NOT EXISTS)
+ * y consultas de lectura (SHOW CONSTRAINTS, SHOW INDEXES). No crea, modifica ni
+ * elimina nodos, relaciones, restricciones ni índices existentes.
  *
  * Es idempotente: puede ejecutarse varias veces con el mismo resultado.
  */
@@ -31,6 +32,34 @@ async function fetchConstraints(driver, database) {
   }));
 }
 
+/** Consulta de solo lectura de los índices reales. */
+async function fetchIndexes(driver, database) {
+  const { records } = await driver.executeQuery(
+    'SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, owningConstraint ' +
+      'RETURN name, type, entityType, labelsOrTypes, properties, owningConstraint',
+    {},
+    { database, routing: 'READ' },
+  );
+  return records.map((record) => ({
+    name: record.get('name'),
+    type: record.get('type'),
+    entityType: record.get('entityType'),
+    labels: record.get('labelsOrTypes') ?? [],
+    properties: record.get('properties') ?? [],
+    owningConstraint: record.get('owningConstraint') ?? null,
+  }));
+}
+
+/** Plan común de restricciones e índices. */
+async function inspectSchema(driver, database) {
+  const constraints = await fetchConstraints(driver, database);
+  const indexes = await fetchIndexes(driver, database);
+  return [
+    ...EXPECTED_CONSTRAINTS.map((expected) => ({ expected, text: label(expected), ...classify(expected, constraints) })),
+    ...EXPECTED_INDEXES.map((expected) => ({ expected, text: indexLabel(expected), ...classifyIndex(expected, indexes) })),
+  ];
+}
+
 async function main() {
   const driver = getDriver();
   const database = getDatabaseName();
@@ -40,19 +69,17 @@ async function main() {
     await driver.verifyConnectivity({ database });
 
     // 1. Estado inicial del esquema.
-    step = 'consulta inicial de restricciones';
-    const before = await fetchConstraints(driver, database);
-    const plan = EXPECTED_CONSTRAINTS.map((expected) => ({ expected, ...classify(expected, before) }));
+    step = 'consulta inicial del esquema';
+    const plan = await inspectSchema(driver, database);
 
-    console.log(`${TAG} Restricciones existentes en la base de datos: ${before.length}.`);
-    for (const { expected, status, detail } of plan) {
-      console.log(`${TAG}   [${status}] ${label(expected)}: ${detail}`);
+    for (const { text, status, detail } of plan) {
+      console.log(`${TAG}   [${status}] ${text}: ${detail}`);
     }
 
     // 2. Ante cualquier conflicto no se modifica nada.
     const conflicts = plan.filter((p) => p.status === 'conflict');
     if (conflicts.length > 0) {
-      console.error(`${TAG} Se detectaron ${conflicts.length} conflicto(s). No se creó ninguna restricción.`);
+      console.error(`${TAG} Se detectaron ${conflicts.length} conflicto(s). No se creó ninguna restricción ni índice.`);
       console.error(`${TAG} Revise el esquema manualmente antes de volver a ejecutar el script.`);
       process.exitCode = 1;
       return;
@@ -60,32 +87,31 @@ async function main() {
 
     // 3. Crear solo las que faltan.
     const missing = plan.filter((p) => p.status === 'missing');
-    for (const { expected } of missing) {
+    for (const { expected, text } of missing) {
       step = `creación de ${expected.name}`;
       await driver.executeQuery(expected.cypher, {}, { database, routing: 'WRITE' });
-      console.log(`${TAG} Creada: ${label(expected)}`);
+      console.log(`${TAG} Creado: ${text}`);
     }
     if (missing.length === 0) {
-      console.log(`${TAG} No hay restricciones que crear.`);
+      console.log(`${TAG} No hay restricciones ni índices que crear.`);
     }
 
     // 4. Verificación final contra el esquema real.
-    step = 'verificación final de restricciones';
-    const after = await fetchConstraints(driver, database);
-    const results = EXPECTED_CONSTRAINTS.map((expected) => ({ expected, ...classify(expected, after) }));
+    step = 'verificación final del esquema';
+    const results = await inspectSchema(driver, database);
     const failed = results.filter((r) => r.status === 'conflict' || r.status === 'missing');
 
     console.log(`${TAG} Resumen de verificación:`);
-    for (const { expected, status, detail } of results) {
+    for (const { text, status, detail } of results) {
       const mark = status === 'ok' || status === 'equivalent' ? 'OK   ' : 'FALLO';
-      console.log(`${TAG}   ${mark} ${label(expected)}: ${detail}`);
+      console.log(`${TAG}   ${mark} ${text}: ${detail}`);
     }
 
     if (failed.length > 0) {
-      console.error(`${TAG} ${failed.length} restricción(es) no verificada(s).`);
+      console.error(`${TAG} ${failed.length} elemento(s) del esquema no verificado(s).`);
       process.exitCode = 1;
     } else {
-      console.log(`${TAG} Las ${results.length} restricciones de unicidad están verificadas.`);
+      console.log(`${TAG} Las ${EXPECTED_CONSTRAINTS.length} restricciones y los ${EXPECTED_INDEXES.length} índices están verificados.`);
       process.exitCode = 0;
     }
   } catch (error) {

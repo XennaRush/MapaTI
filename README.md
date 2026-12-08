@@ -2,7 +2,7 @@
 
 **Sistema Web de Modelado de Infraestructura Tecnológica y Análisis de Impacto de Incidentes.**
 
-> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. Las API de relaciones, incidentes, técnicos (incluida la edición) y análisis de impacto están validadas contra AuraDB en campañas de integración con la API real. El panel operativo (`GET /api/dashboard/summary`, solo lectura) está validado contra AuraDB solo con un grafo vacío. Frontend (React + Vite) implementado (V1): están disponibles el panel operativo (Dashboard), la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis), la gestión de incidentes (Incidents) y la administración de técnicos (Technicians). Las escrituras de la interfaz no se han ejecutado contra AuraDB desde el navegador. **Autenticación (Authentication Foundation V1) implementada**: inicio de sesión con Auth0 mediante OIDC, sesiones del backend y toda la API protegida salvo `GET /api/health`; probada con un proveedor OIDC simulado, pendiente de configurar Auth0 y de migrar `UserAccount` en AuraDB. **RBAC y auditoría pendientes.**
+> **Estado:** backend implementado: la API REST (Node.js + Express sobre Neo4j AuraDB) gestiona elementos, relaciones, incidentes y técnicos, con pruebas automatizadas. Las API de relaciones, incidentes, técnicos (incluida la edición) y análisis de impacto están validadas contra AuraDB en campañas de integración con la API real. El panel operativo (`GET /api/dashboard/summary`, solo lectura) está validado contra AuraDB solo con un grafo vacío. Frontend (React + Vite) implementado (V1): están disponibles el panel operativo (Dashboard), la gestión de elementos (Elements), la gestión de sus dependencias y conexiones (Relationships), el explorador gráfico (Graph Explorer, solo consulta), el análisis de impacto (Impact Analysis), la gestión de incidentes (Incidents) y la administración de técnicos (Technicians). Las escrituras de la interfaz no se han ejecutado contra AuraDB desde el navegador. **Autenticación (Authentication Foundation V1) implementada**: inicio de sesión con Auth0 mediante OIDC, sesiones del backend y toda la API protegida salvo `GET /api/health`; probada con un proveedor OIDC simulado. **RBAC V1 y Audit Trail V1 implementados en el código**: permisos por rol (`admin`, `operator`, `viewer`) en todos los endpoints y en la interfaz, y registro de auditoría (`AuditEvent`) de cada escritura en la misma transacción, consultable por `admin` en `/audit`; probados con pruebas automatizadas y dobles de Neo4j. **Pendiente:** configurar y probar Auth0 real, y ejecutar en AuraDB la migración (`db:init`: restricciones de `UserAccount` y `AuditEvent`, índices de auditoría) y el alta de cuentas.
 
 ## Descripción general
 
@@ -35,7 +35,7 @@ MapaTI/
 ├── docs/
 │   ├── arquitectura/      # Decisiones y diagramas de arquitectura
 │   ├── modelo-datos/      # Modelo de grafo: nodos, relaciones y reglas
-│   ├── seguridad/         # Arquitectura de seguridad (autenticación implementada; RBAC y auditoría pendientes)
+│   ├── seguridad/         # Arquitectura de seguridad (autenticación, RBAC y auditoría implementados en el código)
 │   └── pruebas/           # Planes y evidencias de pruebas
 ├── .gitignore
 ├── .gitattributes
@@ -56,8 +56,8 @@ El backend debe ejecutarse como **una sola instancia** de Node.js: sin réplicas
 | Frontend (React + Vite) | Implementado (V1): panel operativo, gestión de elementos y de sus relaciones, explorador gráfico, análisis de impacto, gestión de incidentes y administración de técnicos (detalle abajo) |
 | Análisis de impacto | Implementado (backend y frontend) |
 | Authentication Foundation (Auth0/OIDC, sesiones, `UserAccount`) | Implementada en el código; Auth0 real y migración en AuraDB pendientes |
-| RBAC (autorización por roles) | Pendiente |
-| Audit Trail | Pendiente |
+| RBAC (autorización por roles) | Implementado en el código (backend y frontend) |
+| Audit Trail | Implementado en el código; restricción e índices pendientes en AuraDB |
 
 Implementado en el backend:
 
@@ -70,6 +70,8 @@ Implementado en el backend:
 - Panel operativo (`GET /api/dashboard/summary`): métricas agregadas de elementos, incidentes y técnicos, incidentes recientes y carga de los técnicos, sin datos personales. Solo lectura; validado contra AuraDB únicamente con el grafo vacío (detalle en `docs/arquitectura/api-dashboard.md`).
 - Validación de entradas, errores HTTP uniformes y cola global de escritura.
 - Autenticación (Authentication Foundation V1): OIDC con Auth0 (`openid-client`, Authorization Code + PKCE), `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `GET /api/me`; sesiones en memoria con cookie `HttpOnly` (30 min de inactividad, 12 h absolutas); `requireAuthenticated` en todo `/api` salvo `GET /api/health`; comprobación de `Origin` en las escrituras; cuentas `UserAccount` (modelo v0.4) registradas solo con `npm run users:create`. Detalle en `docs/arquitectura/api-autenticacion.md`.
+- Autorización por roles (RBAC V1): tabla única de permisos (`backend/src/security/policy.js`), `authorize(permiso)` con denegación por defecto en cada ruta, `email` de técnicos oculto a `viewer`. Matriz en `docs/seguridad/permissions-matrix-v1.md`.
+- Auditoría (Audit Trail V1): `AuditEvent` en la misma transacción que cada escritura (fallo cerrado), `authz.denied` para escrituras denegadas, `GET /api/audit-events` solo para `admin`. Append-only por política de la aplicación (no técnicamente inmutable). Detalle en `docs/arquitectura/api-audit.md`.
 - Pruebas automatizadas (`npm test` en `backend/`).
 
 Implementado en el frontend (`frontend/`):
@@ -131,7 +133,7 @@ Implementado en el frontend (`frontend/`):
 
 Documentación de cada API en `docs/arquitectura/`. Frontend: `docs/arquitectura/frontend.md`.
 
-**Seguridad:** la API exige una sesión iniciada con Auth0 (salvo `GET /api/health`), pero **todavía no tiene autorización por roles ni auditoría**: cualquier cuenta registrada y activa puede leer y modificar todos los datos, sea cual sea su rol. Úsese solo en entornos locales de confianza hasta completar RBAC. Estado y diseño: `docs/seguridad/README.md`.
+**Seguridad:** la API exige una sesión iniciada con Auth0 (salvo `GET /api/health`) y un permiso según el rol de la cuenta en cada endpoint; las escrituras quedan auditadas. Es un proyecto académico: el inicio de sesión con Auth0 real y la migración en AuraDB aún no se han probado. Estado y diseño: `docs/seguridad/README.md`; guion de demostración: `docs/seguridad/demo-scenarios-v1.md`.
 
 ## Ejecución local
 
@@ -156,4 +158,4 @@ Sin las variables `AUTH0_*`, el backend arranca en desarrollo pero no es posible
 
 Pruebas: `npm test` en `backend/` y en `frontend/`. Build del frontend: `npm run build` en `frontend/`.
 
-Despliegue (fuera del alcance académico; no exponer antes de RBAC): un proxy inverso sirve el build del frontend y reenvía `/api` y `/auth` al backend en el mismo origen; `NODE_ENV=production` exige la configuración de Auth0 completa. Detalles en `docs/arquitectura/api-autenticacion.md` y `docs/arquitectura/frontend.md`.
+Despliegue (fuera del alcance académico): un proxy inverso sirve el build del frontend y reenvía `/api` y `/auth` al backend en el mismo origen; `NODE_ENV=production` exige la configuración de Auth0 completa. Detalles en `docs/arquitectura/api-autenticacion.md` y `docs/arquitectura/frontend.md`.

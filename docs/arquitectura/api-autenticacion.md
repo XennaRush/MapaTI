@@ -11,12 +11,12 @@ Autenticación real con **Auth0 mediante OpenID Connect**, con el backend Expres
 | Authentication Foundation (este documento) | **Implementada y probada** con un proveedor OIDC simulado (pruebas automatizadas y recorrido en navegador) |
 | Inicio de sesión con Auth0 real | **Pendiente**: requiere configurar Auth0 (`docs/seguridad/auth0-setup-v1.md`) |
 | Migración de `UserAccount` en AuraDB | **Pendiente** (`docs/modelo-datos/modelo-grafo-v0.4.md`, §7) |
-| RBAC (`authorize(permiso)`, restricciones por rol) | **Pendiente** (fase 2) |
-| Audit Trail (`AuditEvent`) | **Pendiente** (fase 3) |
+| RBAC (`authorize(permiso)`, restricciones por rol) | **Implementado y probado** (RBAC V1, sección «Autorización por rol») |
+| Audit Trail (`AuditEvent`) | **Implementado y probado** con dobles de Neo4j (`api-audit.md`); restricción e índices pendientes en AuraDB |
 
-**Esta fase solo autentica.** Toda cuenta autenticada y activa tiene los mismos permisos de operación, sea `admin`, `operator` o `viewer`. No es una autorización completa: no se debe exponer MapaTI fuera de un entorno local de confianza antes de terminar RBAC.
+Cada endpoint exige además un permiso según el rol de la `UserAccount` (`docs/seguridad/permissions-matrix-v1.md`).
 
-Código: `backend/src/auth/` (cliente OIDC, sesiones, transacciones, cookies, ruta de regreso), `backend/src/config/auth-config.js`, `backend/src/services/auth.service.js`, `backend/src/routes/auth.routes.js`, `backend/src/routes/me.routes.js`, `backend/src/middleware/authenticate.js`, `backend/src/middleware/same-origin.js`, `backend/src/create-app.js` (orden de montaje).
+Código: `backend/src/auth/` (cliente OIDC, sesiones, transacciones, cookies, ruta de regreso), `backend/src/config/auth-config.js`, `backend/src/services/auth.service.js`, `backend/src/routes/auth.routes.js`, `backend/src/routes/me.routes.js`, `backend/src/middleware/authenticate.js`, `backend/src/middleware/same-origin.js`, `backend/src/security/` (permisos y `authorize`), `backend/src/create-app.js` (orden de montaje).
 
 ## Topología: mismo origen
 
@@ -72,10 +72,11 @@ Errores: `302` a `/login?error=<código>`, sin cookie de sesión.
 Usuario de la sesión actual (detrás de `requireAuthenticated`):
 
 ```json
-{ "status": "ok", "data": { "id": "6f1c…", "displayName": "Ana Admin", "role": "admin" } }
+{ "status": "ok", "data": { "id": "6f1c…", "displayName": "Vera Consulta", "role": "viewer",
+  "permissions": ["elements:read", "impact:run", "incidents:read", "technicians:read", "dashboard:read"] } }
 ```
 
-No incluye `issuer`, `subject`, email, fechas ni el identificador de sesión. Sin sesión válida: `401`.
+`permissions` (desde RBAC V1) son los permisos efectivos del rol según `backend/src/security/policy.js`; el frontend los usa solo para ocultar acciones. No incluye `issuer`, `subject`, email, fechas ni el identificador de sesión. Sin sesión válida: `401`. Política: `authenticated()` (cualquier cuenta activa con un rol conocido).
 
 ### Códigos de error de `/login?error=`
 
@@ -94,14 +95,14 @@ Los registros del backend incluyen solo el código o nombre del error; nunca tok
 
 Orden de montaje (`create-app.js`):
 
-1. `helmet` y CORS (origen único configurado).
+1. `helmet`, `requestId` (UUID por petición, cabecera `X-Request-Id`) y CORS (origen único configurado).
 2. `requireSameOrigin` en `/api` y `/auth`.
 3. Rutas `/auth`.
 4. `GET /api/health`: **única** ruta pública de `/api`.
 5. `requireAuthenticated` sobre **todo** `/api` restante, montado antes que cualquier router de datos: una ruta nueva queda protegida por defecto y una ruta inexistente sin sesión responde `401` (no revela si existe).
-6. `/api/me`, `/api/health/neo4j` y los routers de elementos, relaciones, impacto, incidentes, técnicos y panel.
+6. `/api/me`, `/api/health/neo4j` y los routers de elementos, relaciones, impacto, incidentes, técnicos, panel y auditoría (`/api/audit-events`), cada ruta con su política (`authorize(permiso)`).
 
-Una prueba recorre los archivos de `src/routes` y comprueba que cada ruta declarada está en la lista de rutas protegidas probadas o es pública a propósito.
+Una prueba recorre los archivos de `src/routes` y comprueba que cada ruta declarada está en la lista de rutas protegidas probadas o es pública a propósito; otra recorre el árbol de rutas de Express y exige una política declarada en cada una (`backend/test/app/authorization.test.js`).
 
 ### `requireAuthenticated`
 
@@ -125,14 +126,30 @@ Set-Cookie: mapati_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Http
 
 Un fallo de Neo4j al consultar la cuenta no se convierte en `401`: llega al manejador de errores (`500` genérico).
 
-No hay autorización por rol en esta fase (`authorize(permiso)` es RBAC, fase 2).
+### Autorización por rol (RBAC V1)
+
+Después de `requireAuthenticated`, cada ruta declara su política como **primer** manejador:
+
+- `authorize('permiso')`: el rol de `req.user` (leído de Neo4j en la petición) debe tener el permiso en `backend/src/security/policy.js`. Rol o permiso desconocido → denegado.
+- `authenticated()`: solo `GET /api/me`.
+- `publicAccess`: `/auth/*` y `GET /api/health`.
+
+Los routers se crean con `createSecureRouter()`: una ruta cuyo primer manejador no sea una política responde siempre `403` (denegación por defecto). La decisión se toma **antes** de leer el recurso, así que un 403 no revela si existe.
+
+```http
+HTTP/1.1 403 Forbidden
+
+{ "status": "error", "code": "FORBIDDEN", "message": "No tiene permiso para realizar esta operación." }
+```
+
+Un `403` en una escritura (`POST`, `PATCH`, `PUT`, `DELETE`) de un usuario autenticado registra un evento `authz.denied` (`api-audit.md`, §4). Matriz completa: `docs/seguridad/permissions-matrix-v1.md`. Los técnicos se devuelven sin `email` a quien no tiene `technicians:read-contact` (`viewer`).
 
 ### Health checks
 
 | Ruta | Acceso | Respuesta |
 |---|---|---|
 | `GET /api/health` | Pública | `200 { "status": "ok", "service": "mapati-backend", "timestamp": "…" }`. Liveness mínima: sin versión, configuración, tiempo de ejecución ni datos de conexión (se eliminó `uptimeSeconds`). |
-| `GET /api/health/neo4j` | Sesión válida | Como antes: `200 { status, neo4j: 'connected', server, timestamp }` o `503`. Sin sesión: `401`. |
+| `GET /api/health/neo4j` | Sesión válida y `system:health` (admin, operator) | Como antes: `200 { status, neo4j: 'connected', server, timestamp }` o `503`. Sin sesión: `401`; `viewer`: `403`. |
 
 ## Mismo origen (CSRF)
 
@@ -182,17 +199,17 @@ Dependencia nueva: `openid-client` 6.x (6.9.1), cliente OIDC certificado; el pro
 - `RequireAuth` envuelve todas las páginas funcionales: estado de carga mientras se consulta `/api/me`; sin sesión, `Navigate` a `/login?returnTo=<ruta actual>`; error de red, aviso con reintento.
 - Un `401` de cualquier petición marca la sesión como cerrada; `RequireAuth` lleva a `/login` una sola vez (la pantalla de login no hace peticiones protegidas ni vuelve a consultar `/api/me`), así que no hay bucles. Las mutaciones nunca se reintentan.
 - «Cerrar sesión» (barra superior): `POST /auth/logout`; después, aunque falle, se cancelan y eliminan de la caché todas las consultas de datos y se marca la sesión como cerrada; se navega a `logoutUrl` (Auth0 vuelve a `/login`) o directamente a `/login`.
-- Sin restricciones por rol en esta fase (el rol se muestra, pero no limita nada).
+- Restricciones por rol (RBAC V1): `can(user, permiso)` con los `permissions` de `/api/me`; navegación y acciones ocultas sin permiso; cada página protegida por `RequirePermission` (una URL escrita a mano muestra la pantalla «No tiene permiso para acceder a esta página», sin peticiones). Si cambia el usuario de la sesión se eliminan los datos en caché del anterior; un `403` vuelve a consultar `/api/me`. Detalle en `frontend.md`.
 
 ## Pruebas
 
-- Backend (`npm test`): cliente OIDC real (`openid-client`) contra un **proveedor OIDC simulado** en memoria (descubrimiento, JWKS, *token endpoint* con PKCE): login, `state`, `nonce`, PKCE, firma, `aud`/`iss`, caducidad, código o callback reutilizado, identidad desconocida, cuenta desactivada, error del proveedor, descubrimiento caído, configuración ausente; sesiones (caducidades, límites, limpieza, rotación, logout); `UserAccount` (alta, duplicados, roles, `displayName`, sin credenciales); protección de los 33 endpoints de datos más `/api/me` y `/api/health/neo4j`; mismo origen; cookies en desarrollo y producción; cobertura de rutas. Las sesiones de prueba se obtienen con el flujo real o creándolas en el almacén: no existen rutas especiales de prueba.
-- Frontend (`npm test`): login, mensajes de error, carga inicial, usuario autenticado y no autenticado, 401, logout y limpieza de caché, rutas protegidas, regreso a la ruta interna, protección frente a bucles.
+- Backend (`npm test`): cliente OIDC real (`openid-client`) contra un **proveedor OIDC simulado** en memoria (descubrimiento, JWKS, *token endpoint* con PKCE): login, `state`, `nonce`, PKCE, firma, `aud`/`iss`, caducidad, código o callback reutilizado, identidad desconocida, cuenta desactivada, error del proveedor, descubrimiento caído, configuración ausente; sesiones (caducidades, límites, limpieza, rotación, logout); `UserAccount` (alta, duplicados, roles, `displayName`, sin credenciales); protección de los 33 endpoints de datos más `/api/me`, `/api/health/neo4j` y `/api/audit-events`; matriz rol × endpoint completa y eventos `authz.denied` (`authorization.test.js`); mismo origen; cookies en desarrollo y producción; cobertura de rutas. Las sesiones de prueba se obtienen con el flujo real o creándolas en el almacén: no existen rutas especiales de prueba.
+- Frontend (`npm test`): login, mensajes de error, carga inicial, usuario autenticado y no autenticado, 401, logout y limpieza de caché, rutas protegidas, regreso a la ruta interna, protección frente a bucles; por rol: navegación, acciones visibles, pantalla 403, email de técnicos, cambio de usuario y 403 que refresca el rol (`Rbac.test.jsx`).
 - Navegador: recorrido en Edge sin interfaz sobre el build de producción, con el backend real (`createApp`) y el proveedor simulado. No es una prueba con Auth0.
 
 ## Limitaciones
 
-- Sin RBAC: todas las cuentas tienen los mismos permisos. Sin auditoría.
+- Los permisos son fijos por rol (código); no hay pantallas ni endpoints para cambiar roles o estados de cuentas.
 - Sesiones en memoria: un reinicio las cierra; una sola instancia del backend.
 - La cuenta se consulta en Neo4j en cada petición protegida (sin caché): si Neo4j no responde, las peticiones protegidas fallan con `500`.
 - Inicio de sesión con Auth0 real y migración de `UserAccount` en AuraDB pendientes.

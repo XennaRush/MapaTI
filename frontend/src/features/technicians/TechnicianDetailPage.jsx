@@ -6,6 +6,7 @@ import { Notice } from '../../components/common/Notice.jsx';
 import { ErrorState, Skeleton } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { isUuid } from '../../utils/uuid.js';
+import { useCan } from '../auth/permissions.js';
 import styles from '../elements/elements.module.css';
 import { TechnicianForm } from './TechnicianForm.jsx';
 import { buildUpdatePayload, failureResult, valuesFromTechnician } from './technicianModel.js';
@@ -69,8 +70,12 @@ function TechnicianLoader({ id, startEditing }) {
 }
 
 function TechnicianDetail({ technician, startEditing }) {
+  const can = useCan();
+  const canEdit = can('technicians:write');
+  const canLifecycle = can('technicians:lifecycle');
   // Al editar se fija la versión de partida: los cambios se calculan sobre lo que el usuario vio.
-  const [editBase, setEditBase] = useState(startEditing ? technician : null);
+  // Sin technicians:write no se entra en edición aunque la navegación lo pida.
+  const [editBase, setEditBase] = useState(startEditing && canEdit ? technician : null);
   const [notice, setNotice] = useState(null);
   const update = useUpdateTechnician();
   const status = useTechnicianStatusAction();
@@ -110,7 +115,8 @@ function TechnicianDetail({ technician, startEditing }) {
 
   const rows = [
     ['Especialidad', technician.specialty],
-    ['Email', technician.email],
+    // Sin technicians:read-contact el backend no envía el email y la fila no se muestra.
+    ...(can('technicians:read-contact') ? [['Email', technician.email]] : []),
     ['Estado', <TechnicianStatusBadge key="status" active={technician.active} />],
     ['Identificador', <code key="id">{technician.id}</code>],
   ];
@@ -137,19 +143,23 @@ function TechnicianDetail({ technician, startEditing }) {
             </h1>
             {!editing && (
               <div className={styles.detailActions} role="group" aria-label="Acciones del técnico">
-                <button type="button" className={common.button} onClick={startEdit} disabled={statusPending}>
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  className={`${common.button} ${technician.active ? '' : common.buttonPrimary}`}
-                  onClick={() => status.start(technician)}
-                  disabled={statusPending}
-                >
-                  {technician.active
-                    ? (statusPending ? 'Desactivando…' : 'Desactivar')
-                    : (statusPending ? 'Reactivando…' : 'Reactivar')}
-                </button>
+                {canEdit && (
+                  <button type="button" className={common.button} onClick={startEdit} disabled={statusPending}>
+                    Editar
+                  </button>
+                )}
+                {canLifecycle && (
+                  <button
+                    type="button"
+                    className={`${common.button} ${technician.active ? '' : common.buttonPrimary}`}
+                    onClick={() => status.start(technician)}
+                    disabled={statusPending}
+                  >
+                    {technician.active
+                      ? (statusPending ? 'Desactivando…' : 'Desactivar')
+                      : (statusPending ? 'Reactivando…' : 'Reactivar')}
+                  </button>
+                )}
               </div>
             )}
           </div>

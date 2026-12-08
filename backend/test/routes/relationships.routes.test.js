@@ -9,6 +9,7 @@ import { createElementsRouter } from '../../src/routes/elements.routes.js';
 import { createRelationshipsRouter } from '../../src/routes/relationships.routes.js';
 import { createElementService } from '../../src/services/element.service.js';
 import { createRelationshipService, RELATIONSHIP_MESSAGES as M } from '../../src/services/relationship.service.js';
+import { asUser } from '../helpers/test-actor.js';
 import { createFakeDb, FIXED_NOW } from '../helpers/fake-neo4j.js';
 import { createRelationshipGraph } from '../helpers/fake-relationship-graph.js';
 
@@ -48,6 +49,7 @@ function reset({ dependsOn = [], connectedTo = [], dbOptions = {}, writeQueue } 
 function buildApp() {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
+  app.use(asUser());
   // Router de elementos real (sin uso en estas pruebas salvo para comprobar que convive).
   const elementDb = createFakeDb({
     onRun: () => [{ e: { labels: ['Element'], properties: { ...ELEMENTS[0], createdAt: FIXED_NOW, updatedAt: FIXED_NOW } } }],
@@ -55,6 +57,7 @@ function buildApp() {
   app.use('/api/elements', createElementsRouter(createElementService({ openSession: elementDb.openSession, writeQueue: new WriteQueue() })));
   const delegate = (name) => (...args) => current[name](...args);
   app.use('/api/elements', createRelationshipsRouter({
+    forActor: delegate('forActor'),
     createDependency: delegate('createDependency'),
     deleteDependency: delegate('deleteDependency'),
     listDependencies: delegate('listDependencies'),

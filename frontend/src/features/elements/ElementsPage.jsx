@@ -7,6 +7,7 @@ import { Pagination } from '../../components/common/Pagination.jsx';
 import { EmptyState, ErrorState, PageHeader } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { formatNumber } from '../../utils/format.js';
+import { useCan } from '../auth/permissions.js';
 import { ElementsFilters } from './ElementsFilters.jsx';
 import { ElementsTable, ElementsTableSkeleton } from './ElementsTable.jsx';
 import { hasActiveFilters, readListState, toSearchParams, updateListState } from './listParams.js';
@@ -22,6 +23,7 @@ export function ElementsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const status = useElementStatusAction();
+  const can = useCan();
   const state = useMemo(() => readListState(searchParams), [searchParams]);
   const query = useElementList(state);
 
@@ -50,10 +52,12 @@ export function ElementsPage() {
                 {hasActiveFilters(state) ? ' con los filtros aplicados' : ' registrados'}
               </p>
             )}
-            <Link to="/elements/new" state={{ fromSearch: location.search }} className={`${common.button} ${common.buttonPrimary}`}>
-              <Icon name="plus" size={16} />
-              Registrar elemento
-            </Link>
+            {can('elements:write') && (
+              <Link to="/elements/new" state={{ fromSearch: location.search }} className={`${common.button} ${common.buttonPrimary}`}>
+                <Icon name="plus" size={16} />
+                Registrar elemento
+              </Link>
+            )}
           </div>
         )}
       />
@@ -74,6 +78,7 @@ export function ElementsPage() {
 }
 
 function ElementsListBody({ query, state, status, onPageChange, onReset }) {
+  const canCreate = useCan()('elements:write');
   if (query.isPending) return <ElementsTableSkeleton />;
 
   if (query.isError && !query.data) {
@@ -107,7 +112,7 @@ function ElementsListBody({ query, state, status, onPageChange, onReset }) {
         <EmptyState
           title="Todavía no hay elementos registrados"
           description="Registra el primer componente de la infraestructura."
-          action={<Link to="/elements/new" className={`${common.button} ${common.buttonPrimary}`}>Registrar elemento</Link>}
+          action={canCreate && <Link to="/elements/new" className={`${common.button} ${common.buttonPrimary}`}>Registrar elemento</Link>}
         />
       );
     }

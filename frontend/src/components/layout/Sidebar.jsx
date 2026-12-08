@@ -1,15 +1,23 @@
 import { Link, NavLink } from 'react-router';
 
 import { MODULES } from '../../app/modules.js';
+import { useCan } from '../../features/auth/permissions.js';
 import { Icon, LogoMark } from '../common/Icon.jsx';
 import styles from './layout.module.css';
 
 const linkClass = ({ isActive }) => `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`;
 
+/** Navegación principal: solo los módulos que permite el rol de la sesión (RBAC V1). */
 export function Sidebar() {
-  const overview = MODULES.filter((m) => m.key === 'dashboard');
-  const infrastructure = MODULES.filter((m) => ['elements', 'relationships', 'impact'].includes(m.key));
-  const operations = MODULES.filter((m) => ['incidents', 'technicians'].includes(m.key));
+  const can = useCan();
+  const visible = MODULES.filter((m) => can(m.permission));
+  const pick = (keys) => visible.filter((m) => keys.includes(m.key));
+  const sections = [
+    ['General', pick(['dashboard'])],
+    ['Infraestructura', pick(['elements', 'relationships', 'impact'])],
+    ['Operación', pick(['incidents', 'technicians'])],
+    ['Administración', pick(['audit'])],
+  ].filter(([, items]) => items.length > 0);
 
   return (
     <aside className={styles.sidebar}>
@@ -21,7 +29,7 @@ export function Sidebar() {
         </span>
       </Link>
       <nav className={styles.nav} aria-label="Navegación principal">
-        {[['General', overview], ['Infraestructura', infrastructure], ['Operación', operations]].map(([section, items]) => (
+        {sections.map(([section, items]) => (
           <div key={section}>
             <p className={styles.navSection}>{section}</p>
             <ul className={styles.navList}>

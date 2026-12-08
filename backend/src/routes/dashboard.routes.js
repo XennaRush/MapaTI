@@ -1,6 +1,5 @@
-import { Router } from 'express';
-
 import { rejectNonJsonBody } from '../middleware/empty-body.js';
+import { authorize, createSecureRouter } from '../security/authorize.js';
 
 /**
  * GET /api/dashboard/summary: resumen del panel operativo (solo lectura).
@@ -10,9 +9,9 @@ import { rejectNonJsonBody } from '../middleware/empty-body.js';
  * servicio, el mismo contrato que GET /api/elements/:id/impact.
  */
 export function createDashboardRouter(dashboardService) {
-  const router = Router();
+  const router = createSecureRouter();
 
-  router.get('/summary', rejectNonJsonBody, async (req, res) => {
+  router.get('/summary', authorize('dashboard:read'), rejectNonJsonBody, async (req, res) => {
     const data = await dashboardService.getSummary(req.query, req.body);
     res.json({ status: 'ok', data });
   });

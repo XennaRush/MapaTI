@@ -8,6 +8,7 @@ import { SessionStore } from '../../src/auth/session-store.js';
 import { createApp } from '../../src/create-app.js';
 import { HttpError } from '../../src/errors/http-errors.js';
 import { WriteQueue } from '../../src/infrastructure/write-queue.js';
+import { permissionsFor } from '../../src/security/policy.js';
 import { createAuthService } from '../../src/services/auth.service.js';
 import { createUserAccountService } from '../../src/services/user-account.service.js';
 import { createFakeDb } from '../helpers/fake-neo4j.js';
@@ -44,7 +45,7 @@ const PROTECTED = [
   ['PUT', `/api/incidents/${ID}/technician`], ['DELETE', `/api/incidents/${ID}/technician`],
   ['GET', '/api/technicians'], ['POST', '/api/technicians'], ['GET', `/api/technicians/${ID}`], ['PATCH', `/api/technicians/${ID}`],
   ['POST', `/api/technicians/${ID}/deactivate`], ['POST', `/api/technicians/${ID}/reactivate`],
-  ['GET', '/api/dashboard/summary'],
+  ['GET', '/api/dashboard/summary'], ['GET', '/api/audit-events'],
   ['GET', '/api/me'], ['GET', '/api/health/neo4j'],
 ];
 
@@ -56,13 +57,17 @@ let accounts;
 let serviceCalls;
 
 function probeServices() {
-  const make = () => new Proxy({}, {
-    get: (_, name) => async () => {
-      serviceCalls.push(String(name));
-      throw new HttpError(418, 'probe');
-    },
-  });
-  return { element: make(), relationship: make(), incident: make(), technician: make(), impact: make(), dashboard: make() };
+  const make = () => {
+    const probe = new Proxy({}, {
+      // forActor (escrituras auditadas) devuelve la misma sonda con el actor fijado.
+      get: (_, name) => (name === 'forActor' ? () => probe : async () => {
+        serviceCalls.push(String(name));
+        throw new HttpError(418, 'probe');
+      }),
+    });
+    return probe;
+  };
+  return { element: make(), relationship: make(), incident: make(), technician: make(), impact: make(), dashboard: make(), audit: make() };
 }
 
 let clock;
@@ -245,8 +250,9 @@ describe('autenticación de la aplicación completa', () => {
       assert.deepEqual(serviceCalls, []);
     });
 
-    it('con sesión válida: todos llegan a su servicio (aquí, sondas 418) o responden', async () => {
-      const cookie = await sessionCookieFor(VIEWER);
+    it('con sesión válida (admin, que tiene todos los permisos): todos llegan a su servicio (aquí, sondas 418) o responden', async () => {
+      // La autorización por rol se prueba en test/app/authorization.test.js.
+      const cookie = await sessionCookieFor(ADMIN);
       for (const [method, path] of PROTECTED) {
         const res = await call(method, path, { cookie, body: method === 'GET' || method === 'DELETE' ? undefined : {} });
         const expected = path === '/api/me' || path === '/api/health/neo4j' ? 200 : 418;
@@ -325,7 +331,10 @@ describe('autenticación de la aplicación completa', () => {
       const { callback } = await login();
       const res = await call('GET', '/api/me', { cookie: `mapati_session=${cookieValue(callback, 'mapati_session')}` });
       assert.equal(res.status, 200);
-      assert.deepEqual(await res.json(), { status: 'ok', data: { id: ADMIN.id, displayName: 'Ana Admin', role: 'admin' } });
+      assert.deepEqual(await res.json(), {
+        status: 'ok',
+        data: { id: ADMIN.id, displayName: 'Ana Admin', role: 'admin', permissions: permissionsFor('admin') },
+      });
       assert.equal(res.headers.get('cache-control'), 'no-store');
     });
   });
@@ -339,10 +348,11 @@ describe('autenticación de la aplicación completa', () => {
       assert.equal(body.status, 'ok');
     });
 
-    it('GET /api/health/neo4j exige sesión', async () => {
+    it('GET /api/health/neo4j exige sesión y system:health (viewer: 403)', async () => {
       assert.equal((await call('GET', '/api/health/neo4j')).status, 401);
-      const res = await call('GET', '/api/health/neo4j', { cookie: await sessionCookieFor(VIEWER) });
+      const res = await call('GET', '/api/health/neo4j', { cookie: await sessionCookieFor(ADMIN) });
       assert.equal((await res.json()).server, 'Neo4j/5.27-aura');
+      assert.equal((await call('GET', '/api/health/neo4j', { cookie: await sessionCookieFor(VIEWER) })).status, 403);
     });
   });
 
@@ -454,6 +464,7 @@ describe('cobertura de rutas', () => {
     const mounts = {
       'elements.routes.js': '/api/elements', 'relationships.routes.js': '/api/elements', 'impact.routes.js': '/api/elements',
       'technicians.routes.js': '/api/technicians', 'dashboard.routes.js': '/api/dashboard', 'me.routes.js': '/api/me',
+      'audit.routes.js': '/api/audit-events',
     };
     const declared = [];
     for (const file of readdirSync(dir)) {
@@ -471,6 +482,6 @@ describe('cobertura de rutas', () => {
       const key = `${method} ${normalize(`${base}${path === '/' ? '' : path}`).replace(/:(requiredId|otherId)$/, '')}`;
       assert.ok(protectedSet.has(key), `ruta sin prueba de protección: ${file} ${method} ${path}`);
     }
-    assert.equal(declared.length, PROTECTED.length - 2 + 3 + 2 + 1, 'rutas declaradas: 33 de datos + me + 3 de auth + 2 de health');
+    assert.equal(declared.length, PROTECTED.length - 2 + 3 + 2 + 1, 'rutas declaradas: 34 de datos (incl. auditoría) + me + 3 de auth + 2 de health');
   });
 });

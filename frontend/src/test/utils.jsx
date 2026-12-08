@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 
 import { AppProviders } from '../app/AppProviders.jsx';
 import { appRoutes } from '../app/routes.jsx';
-import { createUnauthorizedHandler, SESSION_QUERY_KEY } from '../features/auth/session.js';
+import { createForbiddenHandler, createUnauthorizedHandler, SESSION_QUERY_KEY } from '../features/auth/session.js';
 import { createApiClient } from '../services/api/client.js';
 
 /**
@@ -73,8 +73,27 @@ export function summaryBody(overrides = {}) {
   return { status: 'ok', data };
 }
 
-/** Usuario de sesión de prueba (forma de GET /api/me). */
-export const TEST_USER = Object.freeze({ id: 'aaaaaaaa-0000-4000-8000-000000000001', displayName: 'Ana Admin', role: 'admin' });
+/**
+ * Permisos por rol, transcritos de docs/seguridad/permissions-matrix-v1.md
+ * (§3). En la aplicación los envía el backend en GET /api/me; aquí se fijan
+ * para simular cada rol. permissions.test.js los compara con la matriz.
+ */
+const VIEWER_PERMISSIONS = ['elements:read', 'impact:run', 'incidents:read', 'technicians:read', 'dashboard:read'];
+const OPERATOR_PERMISSIONS = [...VIEWER_PERMISSIONS, 'elements:write', 'elements:lifecycle', 'relationships:write',
+  'incidents:write', 'incidents:transition', 'incidents:assign', 'technicians:read-contact', 'system:health'];
+const ADMIN_PERMISSIONS = [...OPERATOR_PERMISSIONS, 'incidents:delete', 'technicians:write', 'technicians:lifecycle',
+  'users:admin', 'audit:read'];
+export const ROLE_PERMISSIONS = Object.freeze({ admin: ADMIN_PERMISSIONS, operator: OPERATOR_PERMISSIONS, viewer: VIEWER_PERMISSIONS });
+
+/** Usuarios de sesión de prueba (forma de GET /api/me), uno por rol. */
+export const TEST_USERS = Object.freeze({
+  admin: Object.freeze({ id: 'aaaaaaaa-0000-4000-8000-000000000001', displayName: 'Ana Admin', role: 'admin', permissions: ADMIN_PERMISSIONS }),
+  operator: Object.freeze({ id: 'aaaaaaaa-0000-4000-8000-000000000002', displayName: 'Óscar Operador', role: 'operator', permissions: OPERATOR_PERMISSIONS }),
+  viewer: Object.freeze({ id: 'aaaaaaaa-0000-4000-8000-000000000003', displayName: 'Vera Consulta', role: 'viewer', permissions: VIEWER_PERMISSIONS }),
+});
+
+/** Usuario de sesión de prueba por defecto: admin (todas las acciones visibles). */
+export const TEST_USER = TEST_USERS.admin;
 
 export const healthyRoutes = {
   '/api/me': () => jsonResponse(200, { status: 'ok', data: TEST_USER }),
@@ -108,7 +127,12 @@ function LocationProbe() {
 export function renderApp(path, { routes = {}, baseUrl = BASE_URL, state, strict = false, session = TEST_USER } = {}) {
   const fetchMock = createFetchMock({ ...healthyRoutes, ...routes });
   const queryClient = createTestQueryClient();
-  const apiClient = createApiClient({ baseUrl, fetchImpl: fetchMock, onUnauthorized: createUnauthorizedHandler(() => queryClient) });
+  const apiClient = createApiClient({
+    baseUrl,
+    fetchImpl: fetchMock,
+    onUnauthorized: createUnauthorizedHandler(() => queryClient),
+    onForbidden: createForbiddenHandler(() => queryClient),
+  });
   if (session !== 'fetch') queryClient.setQueryData(SESSION_QUERY_KEY, session);
   const router = createMemoryRouter(
     [{ element: <><Outlet /><LocationProbe /></>, children: appRoutes }],

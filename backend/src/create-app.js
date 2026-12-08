@@ -3,8 +3,10 @@ import cors from 'cors';
 import helmet from 'helmet';
 
 import { createRequireAuthenticated } from './middleware/authenticate.js';
+import { requestId } from './middleware/request-id.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { createRequireSameOrigin } from './middleware/same-origin.js';
+import { createAuditRouter } from './routes/audit.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createDashboardRouter } from './routes/dashboard.routes.js';
 import { createElementsRouter } from './routes/elements.routes.js';
@@ -44,9 +46,16 @@ export function createApp({ frontendOrigin, secureCookies, services, auth, check
 
   app.disable('x-powered-by');
   app.use(helmet());
+  app.use(requestId);
   app.use(cors({ origin: frontendOrigin }));
   app.use(['/api', '/auth'], createRequireSameOrigin(frontendOrigin));
   app.use(express.json({ limit: '100kb' }));
+
+  // Intentos de escritura denegados (403) -> AuditEvent `authz.denied`, en su
+  // propia transacción y con fallo abierto (security/authorize.js).
+  app.locals.recordDeniedAccess = services.audit
+    ? (attempt) => services.audit.recordDenied(attempt)
+    : null;
 
   app.use('/auth', createAuthRouter(auth.authService, { secureCookies }));
 
@@ -67,6 +76,7 @@ export function createApp({ frontendOrigin, secureCookies, services, auth, check
   app.use('/api/incidents', createIncidentsRouter(services.incident));
   app.use('/api/technicians', createTechniciansRouter(services.technician));
   app.use('/api/dashboard', createDashboardRouter(services.dashboard));
+  app.use('/api/audit-events', createAuditRouter(services.audit));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

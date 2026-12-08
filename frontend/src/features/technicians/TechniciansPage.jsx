@@ -7,6 +7,7 @@ import { Pagination } from '../../components/common/Pagination.jsx';
 import { EmptyState, ErrorState, PageHeader } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { formatNumber } from '../../utils/format.js';
+import { useCan } from '../auth/permissions.js';
 import styles from '../elements/elements.module.css';
 import { hasTechnicianFilters, readTechnicianListState, toTechnicianSearchParams, updateTechnicianListState } from './technicianModel.js';
 import { TechniciansFilters } from './TechniciansFilters.jsx';
@@ -23,6 +24,7 @@ export function TechniciansPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const status = useTechnicianStatusAction();
+  const canCreate = useCan()('technicians:write');
   const state = useMemo(() => readTechnicianListState(searchParams), [searchParams]);
   const query = useTechnicianList(state);
 
@@ -48,10 +50,12 @@ export function TechniciansPage() {
                 {hasTechnicianFilters(state) ? ' con los filtros aplicados' : ' registrados'}
               </p>
             )}
-            <Link to="/technicians/new" state={{ fromSearch: location.search }} className={`${common.button} ${common.buttonPrimary}`}>
-              <Icon name="plus" size={16} />
-              Registrar técnico
-            </Link>
+            {canCreate && (
+              <Link to="/technicians/new" state={{ fromSearch: location.search }} className={`${common.button} ${common.buttonPrimary}`}>
+                <Icon name="plus" size={16} />
+                Registrar técnico
+              </Link>
+            )}
           </div>
         )}
       />
@@ -72,6 +76,7 @@ export function TechniciansPage() {
 }
 
 function TechniciansListBody({ query, state, status, onPageChange, onReset }) {
+  const canCreate = useCan()('technicians:write');
   if (query.isPending) return <TechniciansTableSkeleton />;
 
   if (query.isError && !query.data) {
@@ -104,7 +109,7 @@ function TechniciansListBody({ query, state, status, onPageChange, onReset }) {
         <EmptyState
           title="Todavía no hay técnicos registrados"
           description="Registra a las personas que atenderán los incidentes para poder asignárselos."
-          action={<Link to="/technicians/new" className={`${common.button} ${common.buttonPrimary}`}>Registrar técnico</Link>}
+          action={canCreate && <Link to="/technicians/new" className={`${common.button} ${common.buttonPrimary}`}>Registrar técnico</Link>}
         />
       );
     }

@@ -5,6 +5,7 @@ import { checkConnection, getDatabaseName, getDriver } from './config/neo4j.js';
 import { env } from './config/env.js';
 import { createApp } from './create-app.js';
 import { writeQueue } from './infrastructure/write-queue.js';
+import { createAuditService } from './services/audit.service.js';
 import { createAuthService } from './services/auth.service.js';
 import { createDashboardService } from './services/dashboard.service.js';
 import { createElementService } from './services/element.service.js';
@@ -27,6 +28,7 @@ const services = {
   // El análisis de impacto (modelo v0.3, 7.8) y el panel operativo son lecturas: sin cola de escritura.
   impact: createImpactService({ openSession }),
   dashboard: createDashboardService({ openSession }),
+  audit: createAuditService({ openSession, writeQueue }),
 };
 
 const accountService = createUserAccountService({ openSession, writeQueue });

@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError } from '../errors/http-errors.js';
 import { withSession } from '../infrastructure/neo4j-session.js';
 import { createRunWrite } from '../infrastructure/run-write.js';
 import * as incidentRepository from '../repositories/incident.repository.js';
+import { bindActor } from '../security/actor.js';
 import { validateElementId, validateEmptyBody } from '../validation/element.validation.js';
 import {
   INCIDENT_STATUSES,
@@ -59,9 +60,9 @@ export const ACTIVE_STATUSES = Object.freeze(['open', 'in_progress']);
  * reapertura ni transiciones al mismo estado.
  */
 export const INCIDENT_TRANSITIONS = Object.freeze({
-  start: Object.freeze({ from: 'open', to: 'in_progress', verb: 'iniciar' }),
-  resolve: Object.freeze({ from: 'in_progress', to: 'resolved', verb: 'resolver' }),
-  close: Object.freeze({ from: 'resolved', to: 'closed', verb: 'cerrar' }),
+  start: Object.freeze({ from: 'open', to: 'in_progress', verb: 'iniciar', auditAction: 'incident.started' }),
+  resolve: Object.freeze({ from: 'in_progress', to: 'resolved', verb: 'resolver', auditAction: 'incident.resolved' }),
+  close: Object.freeze({ from: 'resolved', to: 'closed', verb: 'cerrar', auditAction: 'incident.closed' }),
 });
 
 /** Mensaje 409 de una transición no aplicable desde `status` (ya validado como conocido). */
@@ -105,15 +106,16 @@ export function createIncidentService({ openSession, writeQueue, repository = in
    * El id se genera fuera de la función transaccional: un reintento de
    * executeWrite usa el mismo y el MERGE del repositorio no duplica nada.
    */
-  async function createIncident(input) {
+  async function createIncident(actor, input) {
     const data = validateCreateIncidentInput(input);
     const id = randomUUID();
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const createdId = await repository.createIncident(tx, { id, ...data });
       if (!createdId) throw new NotFoundError(M.ELEMENT_NOT_FOUND);
+      audit.record({ action: 'incident.created', resourceType: 'Incident', resourceId: id });
       return readBack(tx, id);
-    });
+    }, { audit: actor });
   }
 
   /** Consulta un incidente con su elemento y su técnico. Lectura: no pasa por la cola. */
@@ -156,33 +158,36 @@ export function createIncidentService({ openSession, writeQueue, repository = in
    * Edita title, description o severity (6.12), solo en open o in_progress.
    * Actualiza updatedAt. No cambia status, fechas, OCCURRED_ON ni ASSIGNED_TO.
    */
-  async function updateIncident(rawId, input) {
+  async function updateIncident(actor, rawId, input) {
     const id = validateIncidentId(rawId);
     const changes = validateUpdateIncidentInput(input);
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await readState(tx, id);
       if (!ACTIVE_STATUSES.includes(state.status)) throw new ConflictError(M.NOT_EDITABLE);
       if (!(await repository.updateIncident(tx, id, changes))) throw new ConflictError(M.STATE_CHANGED);
+      // Sin el contenido de title ni description: solo que se editó.
+      audit.record({ action: 'incident.updated', resourceType: 'Incident', resourceId: id });
       return readBack(tx, id);
-    });
+    }, { audit: actor });
   }
 
   /** Aplica una transición del ciclo de vida (6.10): start, resolve o close. */
-  async function transitionIncident(rawId, transition, body) {
+  async function transitionIncident(actor, rawId, transition, body) {
     const id = validateIncidentId(rawId);
     validateEmptyBody(body);
     const rule = INCIDENT_TRANSITIONS[transition];
     if (!rule) throw new Error('Transición no soportada.'); // error de programación: 500
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await readState(tx, id);
       if (state.status !== rule.from) {
         throw new ConflictError(transitionConflictMessage(transition, state.status));
       }
       if (!(await repository.transitionIncident(tx, id, transition))) throw new ConflictError(M.STATE_CHANGED);
+      audit.record({ action: rule.auditAction, resourceType: 'Incident', resourceId: id });
       return readBack(tx, id);
-    });
+    }, { audit: actor });
   }
 
   /**
@@ -190,11 +195,11 @@ export function createIncidentService({ openSession, writeQueue, repository = in
    * existente y activo. La ASSIGNED_TO anterior se sustituye en la misma
    * transacción (cardinalidad 0..1). Asignar el técnico que ya tiene: 409.
    */
-  async function assignTechnician(rawId, input) {
+  async function assignTechnician(actor, rawId, input) {
     const id = validateIncidentId(rawId);
     const { technicianId } = validateAssignTechnicianInput(input);
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await readState(tx, id);
       if (!ACTIVE_STATUSES.includes(state.status)) throw new ConflictError(M.ASSIGNMENT_NOT_ALLOWED);
 
@@ -208,23 +213,27 @@ export function createIncidentService({ openSession, writeQueue, repository = in
       }
 
       if (!(await repository.assignTechnician(tx, id, technicianId))) throw new ConflictError(M.STATE_CHANGED);
+      // Con un técnico previo es una reasignación (la ASSIGNED_TO anterior se sustituyó).
+      const action = state.technicianIds.length > 0 ? 'incident.reassigned' : 'incident.assigned';
+      audit.record({ action, resourceType: 'Incident', resourceId: id });
       return readBack(tx, id);
-    });
+    }, { audit: actor });
   }
 
   /** Desasigna el técnico (6.11): incidente open o in_progress con técnico asignado. */
-  async function unassignTechnician(rawId, body) {
+  async function unassignTechnician(actor, rawId, body) {
     const id = validateIncidentId(rawId);
     validateEmptyBody(body);
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await readState(tx, id);
       if (!ACTIVE_STATUSES.includes(state.status)) throw new ConflictError(M.ASSIGNMENT_NOT_ALLOWED);
       if (state.technicianIds.length === 0) throw new NotFoundError(M.NOT_ASSIGNED);
 
       if (!(await repository.unassignTechnician(tx, id))) throw new ConflictError(M.STATE_CHANGED);
+      audit.record({ action: 'incident.unassigned', resourceType: 'Incident', resourceId: id });
       return readBack(tx, id);
-    });
+    }, { audit: actor });
   }
 
   /**
@@ -232,11 +241,11 @@ export function createIncidentService({ openSession, writeQueue, repository = in
    * ASSIGNED_TO; nunca el elemento ni el técnico. Rechaza la operación si el
    * incidente tiene otras relaciones (solo posibles por escrituras externas).
    */
-  async function deleteIncident(rawId, body) {
+  async function deleteIncident(actor, rawId, body) {
     const id = validateIncidentId(rawId);
     validateEmptyBody(body);
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await readState(tx, id);
       if (state.status !== 'open') throw new ConflictError(M.DELETE_NOT_ALLOWED);
       if (state.relationships !== state.occurredOn + state.assignedTo) {
@@ -244,20 +253,22 @@ export function createIncidentService({ openSession, writeQueue, repository = in
       }
       const deleted = await repository.deleteIncident(tx, id);
       if (deleted === null) throw new ConflictError(M.STATE_CHANGED);
-    });
+      // El evento conserva quién y cuándo eliminó el incidente y su id (sin copiar título ni descripción).
+      audit.record({ action: 'incident.deleted', resourceType: 'Incident', resourceId: id });
+    }, { audit: actor });
   }
 
-  return Object.freeze({
-    createIncident,
-    getIncidentById,
-    listIncidents,
-    listElementIncidents,
-    updateIncident,
-    startIncident: (id, body) => transitionIncident(id, 'start', body),
-    resolveIncident: (id, body) => transitionIncident(id, 'resolve', body),
-    closeIncident: (id, body) => transitionIncident(id, 'close', body),
-    assignTechnician,
-    unassignTechnician,
-    deleteIncident,
-  });
+  return bindActor(
+    { getIncidentById, listIncidents, listElementIncidents },
+    {
+      createIncident,
+      updateIncident,
+      startIncident: (actor, id, body) => transitionIncident(actor, id, 'start', body),
+      resolveIncident: (actor, id, body) => transitionIncident(actor, id, 'resolve', body),
+      closeIncident: (actor, id, body) => transitionIncident(actor, id, 'close', body),
+      assignTechnician,
+      unassignTechnician,
+      deleteIncident,
+    },
+  );
 }

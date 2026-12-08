@@ -9,16 +9,16 @@
 | Base | Propuesta aprobada `docs/seguridad/propuesta-modelo-v0.4.md` |
 | Base de datos | Neo4j AuraDB Free (Neo4j 5.x) |
 | Lenguaje de consulta | Cypher |
-| Estado | `UserAccount` **implementado en el código** (Authentication Foundation V1) y **pendiente de migración y verificación en AuraDB**. `AuditEvent` y `REPRESENTS`: **diseño, no implementados**. |
+| Estado | `UserAccount` (Authentication Foundation V1) y `AuditEvent` (Audit Trail V1) **implementados en el código** y **pendientes de migración y verificación en AuraDB**. `REPRESENTS`: **diseño, no implementado**. |
 
 ## Registro de cambios
 
 ### v0.4 (respecto a v0.3)
 
 - Nuevo nodo `UserAccount`: cuenta de acceso a MapaTI, independiente de `Technician` (§2).
-- Nuevo nodo `AuditEvent`: evento de auditoría (§3). Solo diseño.
+- Nuevo nodo `AuditEvent`: evento de auditoría (§3).
 - Nueva relación `REPRESENTS` entre `UserAccount` y `Technician` (§4). Solo diseño.
-- Nuevas restricciones de unicidad de `UserAccount` (§5), añadidas a `db:init` de forma aditiva e idempotente.
+- Nuevas restricciones de unicidad de `UserAccount` y `AuditEvent`, e índices de `AuditEvent` (§5), añadidos a `db:init` de forma aditiva e idempotente.
 - **Sin cambios** en `Element`, `Incident`, `Technician`, `DEPENDS_ON`, `CONNECTED_TO`, `OCCURRED_ON`, `ASSIGNED_TO` ni en ninguna regla de v0.3 (integridad, ciclos, cola de escritura, ciclo de vida, análisis de impacto).
 
 ## 1. Alcance y estado por componente
@@ -27,8 +27,8 @@
 |---|---|---|---|
 | `UserAccount` (nodo y reglas) | Cerrado (§2) | **Implementado**: validación, repositorio, servicio, script `users:create`, uso en `/auth/callback` y en `requireAuthenticated` | **Pendiente**: no se ha creado ninguna cuenta ni ejecutado `db:init` con las restricciones nuevas |
 | Restricciones de `UserAccount` | Cerrado (§5) | **Preparadas** en `backend/src/scripts/neo4j-constraints.js` (usadas por `npm run db:init`) | **Pendiente**: se crearán en la campaña de migración |
-| `AuditEvent` | Cerrado (§3) | No implementado (fase 3, Audit Trail) | No existe |
-| Índices y restricción de `AuditEvent` | Cerrado (§5) | No implementados | No existen |
+| `AuditEvent` | Cerrado (§3) | **Implementado**: validación, repositorio, `runWrite` con evento en la misma transacción, `authz.denied`, `GET /api/audit-events` (`docs/arquitectura/api-audit.md`) | **Pendiente**: no existe ningún evento en AuraDB |
+| Índices y restricción de `AuditEvent` | Cerrado (§5) | **Preparados** en `neo4j-constraints.js` (`db:init`) | **Pendiente**: se crearán en la campaña de migración |
 | `REPRESENTS` | Cerrado (§4) | No implementado | No existe |
 
 «Implementado en el código» significa probado con pruebas automatizadas sobre un doble de Neo4j. La integración real (restricciones creadas en `MapaTI-Development`, alta de una cuenta con el script y un inicio de sesión de extremo a extremo con Auth0) queda para una campaña posterior, antes de usar cuentas reales.
@@ -37,7 +37,7 @@
 flowchart LR
   UA["UserAccount<br/>id · issuer · subject · displayName<br/>role · active · createdAt · updatedAt"]
   T["Technician<br/>(v0.3, sin cambios)"]
-  AE["AuditEvent (pendiente)<br/>id · actorId · action · resourceType · resourceId<br/>occurredAt · outcome · requestId"]
+  AE["AuditEvent<br/>id · actorId · action · resourceType · resourceId<br/>occurredAt · outcome · requestId"]
   G["Grafo de infraestructura v0.3<br/>Element · Incident · DEPENDS_ON · CONNECTED_TO · OCCURRED_ON · ASSIGNED_TO"]
   UA -- "REPRESENTS (pendiente, 0..1 : 0..1)" --> T
   AE -. "actorId (referencia escalar)" .-> UA
@@ -86,22 +86,22 @@ Representa una cuenta que puede acceder a MapaTI. Es **independiente de `Technic
 
 Todas las consultas son Cypher de texto fijo con parámetros (`backend/src/repositories/user-account.repository.js`). El alta es idempotente respecto a su `id`: un reintento del driver tras un resultado ambiguo encuentra el nodo y no crea otro.
 
-## 3. `AuditEvent` (diseño, no implementado)
+## 3. `AuditEvent` (implementado en el código)
 
-Sin cambios respecto a la propuesta aprobada (`propuesta-modelo-v0.4.md`, §3). Se implementará en la fase 3 (Audit Trail).
+Sin cambios respecto a la propuesta aprobada (`propuesta-modelo-v0.4.md`, §3). Implementado en Audit Trail V1; catálogos cerrados en `backend/src/validation/audit.validation.js`, consultas en `backend/src/repositories/audit.repository.js`.
 
 | Propiedad | Tipo | Obligatoria | Descripción |
 |---|---|---|---|
 | `id` | String (UUID v4) | Sí | Identificador del evento. |
 | `actorId` | String | Sí | `UserAccount.id` de quien actuó; `system` para el script de cuentas. Referencia escalar. |
-| `action` | String | Sí | Qué se hizo (`incident.created`, `dependency.deleted`, `user.role_changed`, `authz.denied`, …). |
+| `action` | String | Sí | Qué se hizo, de un catálogo cerrado (`incident.created`, `dependency.deleted`, `user.created`, `authz.denied`, …; lista completa en `api-audit.md`, §1). |
 | `resourceType` | String | Sí | `Element`, `Incident`, `Technician`, `Dependency`, `Connection` o `UserAccount`. |
-| `resourceId` | String | No | Id del recurso afectado si existe (para relaciones, `<origen>:<destino>`); se omite si el recurso no existe. |
-| `occurredAt` | DateTime | Sí | Instante del servidor. |
+| `resourceId` | String | No | Id del recurso afectado si existe (dependencias: `<dependiente>:<requerido>`; conexiones: los dos UUID ordenados); se omite si el recurso no existe o no hay un id válido. |
+| `occurredAt` | DateTime | Sí | Instante del servidor (`datetime()` de Neo4j). |
 | `outcome` | String | Sí | `success` \| `denied`. |
 | `requestId` | String | No | Id de la petición HTTP; ausente en eventos del script. |
 
-Reglas: `success` en la misma transacción que la escritura auditada (vía `runWrite`) y con fallo cerrado; `denied` en transacción propia con fallo abierto; append-only por política de la aplicación (no inmutable frente a un administrador de Neo4j); sin relaciones; sin contraseñas, tokens, cookies, emails ni texto libre.
+Reglas: alta con `MERGE` por `id` (un reintento del driver no duplica el evento); `success` en la misma transacción que la escritura auditada (vía `runWrite`) y con fallo cerrado; `denied` en transacción propia con fallo abierto; append-only por política de la aplicación (no inmutable frente a un administrador de Neo4j); sin relaciones; sin contraseñas, tokens, cookies, emails ni texto libre.
 
 ## 4. `REPRESENTS` (diseño, no implementado)
 
@@ -132,7 +132,7 @@ FOR (u:UserAccount) REQUIRE (u.issuer, u.subject) IS UNIQUE;
 - Están en `backend/src/scripts/neo4j-constraints.js`, junto a las cuatro de v0.3 (que no cambian), y las aplica `npm run db:init` con el mismo procedimiento: consulta previa (`SHOW CONSTRAINTS`), detección de conflictos de nombre o de restricciones equivalentes con otro nombre, creación solo de las que faltan (`IF NOT EXISTS`) y verificación final. Es aditivo: no modifica ni elimina restricciones existentes.
 - `db:init` **no se ha ejecutado** con estas restricciones. Hasta que se cree `user_account_identity_unique`, la unicidad de la identidad la garantiza la comprobación dentro de la transacción de alta, serializada por la cola global (una sola instancia, script con el backend detenido). La restricción añadirá la garantía nativa.
 
-### 5.2 Pendientes (`AuditEvent`, fase 3)
+### 5.2 Preparadas en Audit Trail V1 (`AuditEvent`)
 
 ```cypher
 CREATE CONSTRAINT audit_event_id_unique IF NOT EXISTS
@@ -144,24 +144,24 @@ FOR (a:AuditEvent) ON (a.occurredAt);
 CREATE INDEX audit_event_resource IF NOT EXISTS
 FOR (a:AuditEvent) ON (a.resourceType, a.resourceId);
 
-CREATE INDEX audit_event_actor IF NOT EXISTS
+CREATE INDEX audit_event_actor_id IF NOT EXISTS
 FOR (a:AuditEvent) ON (a.actorId);
 ```
 
-No se añaden todavía a `db:init`: no hay ningún nodo `AuditEvent` que proteger ni consulta que los use.
+Están en `backend/src/scripts/neo4j-constraints.js` y las aplica `npm run db:init` con el mismo procedimiento que las restricciones (para los índices: `SHOW INDEXES`, detección de conflictos de nombre o de índices RANGE equivalentes con otro nombre, `IF NOT EXISTS` y verificación final). **No se ha ejecutado** contra AuraDB. Hasta entonces, la unicidad del `id` la garantizan el UUID v4 y el `MERGE` por id.
 
 ## 6. Compatibilidad con v0.3
 
 - Ningún nodo, relación, propiedad, restricción ni regla de v0.3 cambia.
-- `UserAccount` no tiene relaciones en esta fase: no aparece en el grafo de infraestructura, el análisis de impacto (que solo recorre `DEPENDS_ON`) no lo ve y ninguna consulta existente lo recorre.
-- Las escrituras de cuentas comparten la cola global de escritura con las del dominio (una sola instancia, modelo v0.3, 6.9).
+- `UserAccount` y `AuditEvent` no tienen relaciones en esta fase: no aparece en el grafo de infraestructura, el análisis de impacto (que solo recorre `DEPENDS_ON`) no lo ve y ninguna consulta existente lo recorre.
+- Las escrituras de cuentas y de eventos de auditoría comparten la cola global de escritura con las del dominio (una sola instancia, modelo v0.3, 6.9).
 
 ## 7. Migración pendiente (campaña posterior)
 
 Antes de usar la autenticación con cuentas reales:
 
 1. Confirmar que la conexión apunta a `MapaTI-Development`.
-2. Ejecutar `npm run db:init` y comprobar en su resumen que las seis restricciones quedan verificadas (las cuatro de v0.3 y las dos de `UserAccount`).
+2. Ejecutar `npm run db:init` y comprobar en su resumen que las siete restricciones (las cuatro de v0.3, las dos de `UserAccount` y la de `AuditEvent`) y los tres índices de `AuditEvent` quedan verificados.
 3. Con el backend detenido, registrar la primera cuenta `admin` con `npm run users:create -- … --apply` (simulación previa sin `--apply`).
 4. Iniciar sesión con Auth0 de extremo a extremo y comprobar `GET /api/me`, cuenta no registrada, cuenta desactivada (desactivación manual controlada) y cierre de sesión.
 5. Registrar la evidencia en `docs/pruebas/`.
