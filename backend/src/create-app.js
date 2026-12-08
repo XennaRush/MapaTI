@@ -32,9 +32,14 @@ import { createTechniciansRouter } from './routes/technicians.routes.js';
  *    inactividad), montado ANTES que
  *    cualquier router de datos: una ruta nueva bajo /api queda protegida por
  *    defecto, y una ruta inexistente sin sesión responde 401 (no revela si existe).
- * 6. Routers de datos, /api/me y /api/health/neo4j.
+ * 6. Routers de datos, /api/me, /api/health/neo4j y /api/audit-events.
  *
- * Esta fase solo autentica: no hay autorización por rol (RBAC pendiente).
+ * Authentication Foundation, RBAC V1 y Audit Trail V1 están implementados:
+ * cada ruta declara su política (authorize(permiso), authenticated() o
+ * publicAccess) en un router seguro con denegación por defecto
+ * (security/authorize.js, permisos en security/policy.js); las escrituras
+ * correctas registran su AuditEvent en la misma transacción (runWrite) y las
+ * escrituras denegadas con 403 registran authz.denied (recordDeniedAccess).
  */
 /** Comprobaciones automáticas que no cuentan como actividad del usuario (ruta relativa a /api). */
 function isPassiveRequest(req) {
