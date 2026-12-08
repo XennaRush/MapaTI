@@ -96,6 +96,8 @@ Una identidad de Auth0 solo entra en MapaTI si existe su `UserAccount` activa. N
 
 ## 6. Comprobación manual (pendiente)
 
+La campaña completa (preflight, esquema, cuentas, autenticación, permisos y auditoría) está en `docs/pruebas/integracion-seguridad-v1.md`. Resumen mínimo:
+
 Con el backend y el frontend en marcha (`npm run dev` en cada uno) y `http://localhost:5173` abierto:
 
 1. Sin sesión, cualquier página lleva a `/login`.

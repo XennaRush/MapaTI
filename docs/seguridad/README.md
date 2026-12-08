@@ -28,6 +28,7 @@ Auditoría realizada sobre `develop` `522db56` (2026-12-07), sin conectar a Aura
 | `propuesta-modelo-v0.4.md` | Especificación mínima aprobada de `UserAccount`, `AuditEvent` y `REPRESENTS`. Convertida en el modelo oficial `docs/modelo-datos/modelo-grafo-v0.4.md`. |
 | `auth0-setup-v1.md` | Configuración manual de Auth0 (Regular Web Application, URL de retorno y de cierre, RP-Initiated Logout), variables de `backend/.env` y registro de cuentas con `users:create`. |
 | `demo-scenarios-v1.md` | Escenarios de demostración para `admin`, `operator` y `viewer`: pantalla, endpoint y resultado esperado. |
+| `../pruebas/integracion-seguridad-v1.md` | Plan de la campaña de integración real con Auth0 y AuraDB (preparado, no ejecutado). |
 
 ## Alcance académico de implementación
 
