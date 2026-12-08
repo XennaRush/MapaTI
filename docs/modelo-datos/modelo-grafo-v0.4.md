@@ -70,10 +70,10 @@ Representa una cuenta que puede acceder a MapaTI. Es **independiente de `Technic
 3. **Sin alta automática**: en `/auth/callback`, una identidad válida sin `UserAccount` no obtiene sesión (`not_registered`).
 4. Cuenta con `active = false`: no inicia sesión (`account_disabled`) y pierde el acceso en la siguiente petición (el middleware consulta la cuenta en cada petición protegida).
 5. **Al menos un administrador activo**: si todavía no hay ninguna cuenta `admin` activa, la cuenta que se registre debe ser `admin` (comprobado en la misma transacción que el alta). En esta fase ninguna operación degrada ni desactiva cuentas, así que la regla no puede romperse desde MapaTI.
-6. **El rol es de MapaTI**: se asigna al registrar la cuenta; ningún claim del proveedor lo modifica y ningún usuario puede asignárselo. Esta fase no cambia roles (la gestión de roles y la desactivación por script llegan con RBAC).
+6. **El rol es de MapaTI**: se asigna al registrar la cuenta; ningún claim del proveedor lo modifica y ningún usuario puede asignárselo. Ninguna operación de MapaTI cambia roles ni desactiva cuentas (RBAC V1 no las incluye; quedan para una fase posterior, que deberá proteger al último `admin`).
 7. **No se eliminan físicamente**: se desactivarán (operación prevista para fases posteriores).
 8. Identidad duplicada: el alta se rechaza (409 / código 1 en el script) sin crear otro nodo ni cambiar el rol de la cuenta existente.
-9. Roles iguales en esta fase: cualquier cuenta autenticada y activa tiene los mismos permisos de operación. La autorización por rol (`authorize(permiso)`) es la fase 2 (RBAC).
+9. **Permisos por rol** (RBAC V1, implementado en el código): cada endpoint exige un permiso según `UserAccount.role`, leído de Neo4j en cada petición (`authorize(permiso)`, `backend/src/security/policy.js`; matriz en `docs/seguridad/permissions-matrix-v1.md`).
 
 ### 2.2 Operaciones y transacciones
 

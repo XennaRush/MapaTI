@@ -19,8 +19,10 @@ export const UNAUTHENTICATED_MESSAGE = 'Sesión no válida o caducada. Inicie se
  * 9. Sin sesión válida: 401 { status, code: 'UNAUTHENTICATED', message } y se
  *    borra la cookie.
  *
- * No hay autorización por rol en esta fase (RBAC pendiente): cualquier cuenta
- * autenticada y activa pasa. Un fallo al consultar Neo4j se propaga al
+ * Este middleware solo autentica: cualquier cuenta autenticada y activa pasa.
+ * La autorización por rol (RBAC V1) la aplica después cada ruta con
+ * authorize(permiso) sobre req.user.role (security/authorize.js, permisos en
+ * security/policy.js), con denegación por defecto. Un fallo al consultar Neo4j se propaga al
  * manejador de errores (500 genérico), no se convierte en 401.
  */
 export function createRequireAuthenticated({ sessionStore, accountService, secureCookies, isPassive = () => false }) {

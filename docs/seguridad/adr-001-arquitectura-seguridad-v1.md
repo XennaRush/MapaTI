@@ -1,6 +1,6 @@
 # ADR-001: Arquitectura de seguridad V1
 
-- **Estado:** Propuesto, pendiente de revisión final. Decisiones 1–9 confirmadas para el **alcance académico** (`README.md`). Nada implementado.
+- **Estado:** Decisiones 1–9 confirmadas para el **alcance académico** (`README.md`). Implementadas en el código Authentication Foundation V1, RBAC V1 y Audit Trail V1 (estado por decisión en `README.md`, «Decisiones»); pendientes la prueba con Auth0 real y la migración en AuraDB.
 - **Fecha:** 2026-12-07 (revisada el mismo día: evaluación de proveedores y alcance académico)
 - **Contexto de código:** `develop` `522db56`.
 

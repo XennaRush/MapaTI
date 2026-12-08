@@ -11,8 +11,9 @@ import { useSession } from './useSession.js';
  * /login conservando la ruta interna de regreso. La seguridad real está en el
  * backend: todas las rutas de /api exigen sesión.
  *
- * Esta fase no aplica restricciones por rol: cualquier usuario autenticado
- * entra en todas las páginas (RBAC pendiente).
+ * Este componente solo exige sesión. Las restricciones por rol (RBAC V1) las
+ * aplica cada página con RequirePermission (RequirePermission.jsx), según los
+ * permisos de /api/me; la autoridad sigue siendo el backend.
  */
 export function RequireAuth() {
   const session = useSession();

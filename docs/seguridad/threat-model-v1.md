@@ -2,6 +2,8 @@
 
 **Estado: diseño.** Auditoría del código en `develop` `522db56` (2026-12-07). Marco: STRIDE aplicado a escenarios concretos de MapaTI.
 
+**Actualización (Authentication Foundation, RBAC V1 y Audit Trail V1):** las mitigaciones académicas de C-1 (sesión obligatoria), C-2 (permisos por rol con denegación por defecto), C-3 (`email` oculto a `viewer`), C-4 (`AuditEvent` con actor en cada escritura y `authz.denied`) y C-6 (`/api/health/neo4j` con sesión y `system:health`) están implementadas en el código y probadas con dobles; falta su verificación con Auth0 real y AuraDB. C-5 y C-7…C-9 siguen abiertos como mejoras futuras. Los hechos de las tablas siguientes describen el código auditado en `522db56`.
+
 Alcance académico (`README.md`): la implementación cubrirá autenticación, roles, autorización, sesiones y auditoría (mitigaciones de C-1…C-4 y C-6). Las mitigaciones propias de producción de este documento (MFA o passkeys obligatorias, limitación de frecuencia, endurecimiento de registros y proxy, copias, alertas) se conservan como **mejoras futuras**.
 
 Convenciones: **H** = hecho verificado en el código o en la configuración del repositorio · **I** = inferencia · **R** = recomendación. No se declara ninguna vulnerabilidad sin evidencia.
