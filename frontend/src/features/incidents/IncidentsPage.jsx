@@ -7,6 +7,7 @@ import { Pagination } from '../../components/common/Pagination.jsx';
 import { EmptyState, ErrorState, PageHeader } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { formatNumber } from '../../utils/format.js';
+import { useCan } from '../auth/permissions.js';
 import layout from '../elements/elements.module.css';
 import { useElement } from '../elements/useElements.js';
 import {
@@ -48,6 +49,7 @@ export function IncidentsPage() {
   }, [setSearchParams]);
 
   const total = query.data?.pagination.total;
+  const canCreate = useCan()('incidents:write');
   const createPath = state.elementId ? `/incidents/new?elementId=${state.elementId}` : '/incidents/new';
 
   return (
@@ -63,10 +65,12 @@ export function IncidentsPage() {
                 {hasIncidentFilters(state) ? ' con los filtros aplicados' : ' registrados'}
               </p>
             )}
-            <Link to={createPath} state={{ fromSearch: location.search }} className={`${common.button} ${common.buttonPrimary}`}>
-              <Icon name="plus" size={16} />
-              Registrar incidente
-            </Link>
+            {canCreate && (
+              <Link to={createPath} state={{ fromSearch: location.search }} className={`${common.button} ${common.buttonPrimary}`}>
+                <Icon name="plus" size={16} />
+                Registrar incidente
+              </Link>
+            )}
           </div>
         )}
       />
@@ -105,6 +109,7 @@ function ElementFilter({ elementId, onClear }) {
 }
 
 function ListBody({ query, state, createPath, onPageChange, onReset }) {
+  const canCreate = useCan()('incidents:write');
   if (query.isPending) return <IncidentsTableSkeleton />;
   if (query.isError && !query.data) {
     return <ErrorState title="No se pudieron cargar los incidentes" error={query.error} onRetry={() => query.refetch()} retrying={query.isFetching} />;
@@ -136,7 +141,7 @@ function ListBody({ query, state, createPath, onPageChange, onReset }) {
         <EmptyState
           title="Todavía no hay incidentes registrados"
           description="Registra un incidente sobre el elemento afectado."
-          action={<Link to={createPath} className={`${common.button} ${common.buttonPrimary}`}>Registrar incidente</Link>}
+          action={canCreate && <Link to={createPath} className={`${common.button} ${common.buttonPrimary}`}>Registrar incidente</Link>}
         />
       );
     }

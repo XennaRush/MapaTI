@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { AUDIT_QUERIES } from '../../src/repositories/audit.repository.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../src/errors/http-errors.js';
 import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS, WriteQueue } from '../../src/infrastructure/write-queue.js';
 import { TECHNICIAN_QUERIES as Q } from '../../src/repositories/technician.repository.js';
 import { createTechnicianService, TECHNICIAN_MESSAGES as M } from '../../src/services/technician.service.js';
+import { TEST_ACTOR } from '../helpers/test-actor.js';
 import { createFakeDb, scriptedQueries } from '../helpers/fake-neo4j.js';
 import { createTechnicianStore } from '../helpers/fake-technician-store.js';
 
@@ -38,11 +40,12 @@ function setup({ onRun, dbOptions = {} } = {}) {
   ]));
   const db = createFakeDb({ onRun: onRun ?? store.onRun, ...dbOptions });
   const queue = spyQueue();
-  const service = createTechnicianService({ openSession: db.openSession, writeQueue: queue });
+  const service = createTechnicianService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
   return { service, db, store, queue };
 }
 
-const queriesRun = (db) => db.calls.runs.map((r) => Object.keys(Q).find((k) => Q[k] === r.query) ?? 'LIST');
+/** Consultas ejecutadas, por nombre; el alta del AuditEvent aparece como 'AUDIT_EVENT'. */
+const queriesRun = (db) => db.calls.runs.map((r) => (r.query === AUDIT_QUERIES.CREATE_AUDIT_EVENT ? 'AUDIT_EVENT' : Object.keys(Q).find((k) => Q[k] === r.query) ?? 'LIST'));
 
 function httpError(Type, message) {
   return (error) => {
@@ -67,14 +70,18 @@ describe('createTechnician', () => {
     assert.equal(queue.enqueueCalls, 1);
     assert.equal(db.calls.executeWrite[0].config.timeout, NEO4J_WRITE_TRANSACTION_TIMEOUT_MS);
     assert.equal(db.calls.sessionsClosed, 1);
-    assert.deepEqual(queriesRun(db), ['EMAIL_IN_USE', 'CREATE_TECHNICIAN']);
+    assert.deepEqual(queriesRun(db), ['EMAIL_IN_USE', 'CREATE_TECHNICIAN', 'AUDIT_EVENT']);
     assert.equal(store.technicians.size, 4);
+    // El evento solo identifica al técnico: nunca su email ni su nombre.
+    const [event] = db.calls.committedAuditEvents;
+    assert.deepEqual([event.action, event.resourceType, event.resourceId], ['technician.created', 'Technician', t.id]);
+    assert.doesNotMatch(JSON.stringify(event), /carla/i);
   });
 
   it('sin email no comprueba unicidad', async () => {
     const { service, db } = setup();
     await service.createTechnician({ name: 'Dani' });
-    assert.deepEqual(queriesRun(db), ['CREATE_TECHNICIAN']);
+    assert.deepEqual(queriesRun(db), ['CREATE_TECHNICIAN', 'AUDIT_EVENT']);
   });
 
   it('email ya usado (tras normalizar): 409 sin registrar', async () => {
@@ -217,8 +224,9 @@ describe('updateTechnician (PATCH, 6.12)', () => {
     assert.equal(db.calls.executeWrite.length, 1);
     assert.equal(db.calls.executeWrite[0].config.timeout, NEO4J_WRITE_TRANSACTION_TIMEOUT_MS);
     assert.equal(db.calls.sessionsClosed, 1);
-    assert.deepEqual(queriesRun(db), ['GET_TECHNICIAN_ACTIVE', 'EMAIL_IN_USE', 'UPDATE_TECHNICIAN']);
-    assert.deepEqual(db.calls.runs.at(-1).params, { id: ANA, changes: { email: 'nuevo@example.com' } });
+    assert.deepEqual(queriesRun(db), ['GET_TECHNICIAN_ACTIVE', 'EMAIL_IN_USE', 'UPDATE_TECHNICIAN', 'AUDIT_EVENT']);
+    assert.deepEqual(db.calls.runs.at(-2).params, { id: ANA, changes: { email: 'nuevo@example.com' } });
+    assert.doesNotMatch(JSON.stringify(db.calls.auditEvents), /nuevo@example\.com/, 'el email no llega al evento');
   });
 
   it('email de otro técnico (tras normalizar): 409 sin escribir', async () => {
@@ -234,8 +242,7 @@ describe('updateTechnician (PATCH, 6.12)', () => {
     assert.equal((await service.updateTechnician(ANA, { email: 'ANA@example.com' })).email, 'ana@example.com');
     const before = db.calls.runs.length;
     await service.updateTechnician(ANA, { email: null });
-    assert.deepEqual(db.calls.runs.slice(before).map((r) => Object.keys(Q).find((k) => Q[k] === r.query)),
-      ['GET_TECHNICIAN_ACTIVE', 'UPDATE_TECHNICIAN']);
+    assert.deepEqual(queriesRun(db).slice(before), ['GET_TECHNICIAN_ACTIVE', 'UPDATE_TECHNICIAN', 'AUDIT_EVENT']);
   });
 
   it('sin cambios efectivos: se acepta (como Element) y devuelve el técnico', async () => {

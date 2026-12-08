@@ -8,16 +8,17 @@ import { MODULES } from './modules.js';
 import { shouldRetry } from './queryClient.js';
 
 describe('Navegación', () => {
-  it('la barra lateral lista los seis módulos, todos disponibles', async () => {
+  it('la barra lateral (admin) lista los siete módulos, todos disponibles, Auditoría incluida', async () => {
     renderApp('/');
     const nav = screen.getByRole('navigation', { name: 'Navegación principal' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/', '/elements', '/relationships', '/impact', '/incidents', '/technicians']);
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/', '/elements', '/relationships', '/impact', '/incidents', '/technicians', '/audit']);
     expect(within(nav).queryByText('Pronto')).not.toBeInTheDocument();
   });
 
-  it('los seis módulos están disponibles (Técnicos incluido)', () => {
-    expect(MODULES.filter((m) => m.available).map((m) => m.key)).toEqual(['dashboard', 'elements', 'relationships', 'impact', 'incidents', 'technicians']);
+  it('los siete módulos están disponibles (Técnicos y Auditoría incluidos) y cada uno declara su permiso', () => {
+    expect(MODULES.filter((m) => m.available).map((m) => m.key)).toEqual(['dashboard', 'elements', 'relationships', 'impact', 'incidents', 'technicians', 'audit']);
+    for (const m of MODULES) expect(typeof m.permission).toBe('string');
     expect(MODULES.filter((m) => !m.available)).toEqual([]);
   });
 
@@ -52,7 +53,7 @@ describe('Panel', () => {
     const backend = screen.getByRole('region', { name: 'API del backend' });
     expect(await within(backend).findByText('En línea')).toBeInTheDocument();
     expect(within(backend).getByText('mapati-backend')).toBeInTheDocument();
-    expect(within(backend).getByText('1 h 2 min')).toBeInTheDocument();
+    expect(within(backend).queryByText('Tiempo en ejecución')).not.toBeInTheDocument();
     const neo4j = screen.getByRole('region', { name: 'Base de datos Neo4j' });
     expect(await within(neo4j).findByText('Conectada')).toBeInTheDocument();
     expect(within(neo4j).getByText('Neo4j/5.27-aura')).toBeInTheDocument();
@@ -77,23 +78,23 @@ describe('Panel', () => {
     expect(within(backend).getByText('No se pudo conectar con el backend. Comprueba que está en ejecución.')).toBeInTheDocument();
   });
 
-  it('sin VITE_API_BASE_URL: "Sin configurar" y ninguna llamada de red', async () => {
+  it('cliente sin URL base: "Sin configurar" y ninguna llamada de red', async () => {
     const { fetchMock } = renderApp('/', { baseUrl: null });
     const backend = screen.getByRole('region', { name: 'API del backend' });
     expect(await within(backend).findByText('Sin configurar')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('accesos rápidos a los cinco módulos restantes, todos disponibles', async () => {
+  it('accesos rápidos (admin) a los seis módulos restantes, todos disponibles', async () => {
     renderApp('/');
     await screen.findByText('mapati-backend');
     const quick = screen.getByRole('navigation', { name: 'Accesos rápidos' });
-    expect(within(quick).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/elements', '/relationships', '/impact', '/incidents', '/technicians']);
+    expect(within(quick).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/elements', '/relationships', '/impact', '/incidents', '/technicians', '/audit']);
     for (const m of MODULES.filter((x) => x.key !== 'dashboard')) {
       expect(screen.getByText(m.summary)).toBeInTheDocument();
     }
     expect(screen.queryByText('En desarrollo')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Disponible')).toHaveLength(5);
+    expect(screen.getAllByText('Disponible')).toHaveLength(6);
   });
 });
 

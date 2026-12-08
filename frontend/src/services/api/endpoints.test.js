@@ -103,9 +103,9 @@ describe('escrituras de Element', () => {
 });
 
 describe('health', () => {
-  it('backend: 200 con service y uptime', async () => {
-    const c = client(async () => jsonResponse(200, { status: 'ok', service: 'mapati-backend', timestamp: 't', uptimeSeconds: 5 }));
-    expect(await getBackendHealth(c)).toEqual({ service: 'mapati-backend', timestamp: 't', uptimeSeconds: 5 });
+  it('backend: 200 con service y timestamp (liveness pública mínima)', async () => {
+    const c = client(async () => jsonResponse(200, { status: 'ok', service: 'mapati-backend', timestamp: 't' }));
+    expect(await getBackendHealth(c)).toEqual({ service: 'mapati-backend', timestamp: 't' });
   });
 
   it('neo4j: 200 conectado', async () => {

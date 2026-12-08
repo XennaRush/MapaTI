@@ -3,9 +3,11 @@ import { Link, useLocation } from 'react-router';
 import common from '../../components/common/common.module.css';
 import { Skeleton } from '../../components/common/ViewStates.jsx';
 import styles from '../elements/elements.module.css';
+import { useCan } from '../auth/permissions.js';
 import { TechnicianStatusBadge } from './TechnicianStatusBadge.jsx';
 
-const COLUMNS = ['Nombre', 'Especialidad', 'Email', 'Estado', 'Acciones'];
+/** Columnas de la tabla de carga (sin datos de contacto ni acciones). */
+const COLUMNS = ['Nombre', 'Especialidad', 'Estado'];
 
 function Optional({ value }) {
   return typeof value === 'string' && value !== '' ? value : <span className={styles.muted}>—</span>;
@@ -17,15 +19,25 @@ function Optional({ value }) {
  * muestra en esta administración. Acciones: editar (detalle en modo edición) y
  * desactivar o reactivar; `statusBusy` bloquea las acciones de estado mientras
  * una está en curso.
+ *
+ * RBAC V1: la columna Email solo existe con `technicians:read-contact` (el
+ * backend ni siquiera envía el email sin ese permiso); editar exige
+ * `technicians:write` y desactivar o reactivar, `technicians:lifecycle`.
  */
 export function TechniciansTable({ items, updating = false, onStatusAction, statusBusy = false, pendingId = null }) {
   const location = useLocation();
+  const can = useCan();
+  const showEmail = can('technicians:read-contact');
+  const canEdit = can('technicians:write');
+  const canLifecycle = can('technicians:lifecycle');
+  const hasActions = canEdit || canLifecycle;
+  const columns = ['Nombre', 'Especialidad', ...(showEmail ? ['Email'] : []), 'Estado', ...(hasActions ? ['Acciones'] : [])];
   return (
     <div className={styles.tableWrap} aria-busy={updating}>
       {updating && <span className={styles.updating} aria-hidden="true" />}
       <table className={styles.table}>
         <thead>
-          <tr>{COLUMNS.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
         </thead>
         <tbody>
           {items.map((t) => (
@@ -37,10 +49,12 @@ export function TechniciansTable({ items, updating = false, onStatusAction, stat
                 <span className={styles.id}>{t.id}</span>
               </td>
               <td><Optional value={t.specialty} /></td>
-              <td><Optional value={t.email} /></td>
+              {showEmail && <td><Optional value={t.email} /></td>}
               <td><TechnicianStatusBadge active={t.active} /></td>
+              {hasActions && (
               <td>
                 <div className={styles.rowActions}>
+                  {canEdit && (
                   <Link
                     to={`/technicians/${t.id}`}
                     state={{ fromSearch: location.search, edit: true }}
@@ -49,6 +63,8 @@ export function TechniciansTable({ items, updating = false, onStatusAction, stat
                   >
                     Editar
                   </Link>
+                  )}
+                  {canLifecycle && (
                   <button
                     type="button"
                     className={`${common.button} ${common.buttonSmall}`}
@@ -60,8 +76,10 @@ export function TechniciansTable({ items, updating = false, onStatusAction, stat
                       ? (t.active ? 'Desactivando…' : 'Reactivando…')
                       : (t.active ? 'Desactivar' : 'Reactivar')}
                   </button>
+                  )}
                 </div>
               </td>
+              )}
             </tr>
           ))}
         </tbody>

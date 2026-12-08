@@ -1,6 +1,5 @@
-import { Router } from 'express';
-
 import { rejectNonJsonBody } from '../middleware/empty-body.js';
+import { authorize, createSecureRouter } from '../security/authorize.js';
 
 /**
  * GET /api/elements/:id/impact: análisis de impacto del elemento que falla
@@ -12,9 +11,9 @@ import { rejectNonJsonBody } from '../middleware/empty-body.js';
  * servicio, el mismo contrato que las operaciones sin datos de Elements.
  */
 export function createImpactRouter(impactService) {
-  const router = Router();
+  const router = createSecureRouter();
 
-  router.get('/:id/impact', rejectNonJsonBody, async (req, res) => {
+  router.get('/:id/impact', authorize('impact:run'), rejectNonJsonBody, async (req, res) => {
     const { data, warnings } = await impactService.analyzeImpact(req.params.id, req.query, req.body);
     res.json({ status: 'ok', data, warnings });
   });

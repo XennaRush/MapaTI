@@ -4,9 +4,10 @@ import { ElementStatusBadge } from '../../components/common/StatusBadge.jsx';
 import common from '../../components/common/common.module.css';
 import { Skeleton } from '../../components/common/ViewStates.jsx';
 import { formatDateTime, kindLabel } from '../../utils/format.js';
+import { useCan } from '../auth/permissions.js';
 import styles from './elements.module.css';
 
-const COLUMNS = ['Nombre', 'Tipo', 'Estado', 'Descripción', 'Ubicación', 'Última modificación', 'Acciones'];
+const COLUMNS = ['Nombre', 'Tipo', 'Estado', 'Descripción', 'Ubicación', 'Última modificación'];
 
 function Optional({ value, clamp = false }) {
   if (typeof value !== 'string' || value === '') return <span className={styles.muted}>—</span>;
@@ -18,15 +19,22 @@ function Optional({ value, clamp = false }) {
  * Acciones por fila: editar (abre el detalle en modo edición) y desactivar o
  * reactivar según el estado. `statusBusy` bloquea todas las acciones de estado
  * mientras una está en curso; `pendingId` marca la fila afectada.
+ *
+ * RBAC V1: editar exige `elements:write` y desactivar o reactivar,
+ * `elements:lifecycle`. Sin ninguno de los dos no hay columna de acciones.
  */
 export function ElementsTable({ items, updating = false, onStatusAction, statusBusy = false, pendingId = null }) {
   const location = useLocation();
+  const can = useCan();
+  const canEdit = can('elements:write');
+  const canLifecycle = can('elements:lifecycle');
+  const columns = canEdit || canLifecycle ? [...COLUMNS, 'Acciones'] : COLUMNS;
   return (
     <div className={styles.tableWrap} aria-busy={updating}>
       {updating && <span className={styles.updating} aria-hidden="true" />}
       <table className={styles.table}>
         <thead>
-          <tr>{COLUMNS.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
         </thead>
         <tbody>
           {items.map((e) => (
@@ -42,8 +50,10 @@ export function ElementsTable({ items, updating = false, onStatusAction, statusB
               <td><Optional value={e.description} clamp /></td>
               <td><Optional value={e.location} /></td>
               <td className={styles.nowrap}>{formatDateTime(e.updatedAt) ?? '—'}</td>
+              {(canEdit || canLifecycle) && (
               <td>
                 <div className={styles.rowActions}>
+                  {canEdit && (
                   <Link
                     to={`/elements/${e.id}`}
                     state={{ fromSearch: location.search, edit: true }}
@@ -52,6 +62,8 @@ export function ElementsTable({ items, updating = false, onStatusAction, statusB
                   >
                     Editar
                   </Link>
+                  )}
+                  {canLifecycle && (
                   <button
                     type="button"
                     className={`${common.button} ${common.buttonSmall}`}
@@ -63,8 +75,10 @@ export function ElementsTable({ items, updating = false, onStatusAction, statusB
                       ? (e.status === 'active' ? 'Desactivando…' : 'Reactivando…')
                       : (e.status === 'active' ? 'Desactivar' : 'Reactivar')}
                   </button>
+                  )}
                 </div>
               </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -79,7 +93,7 @@ export function ElementsTableSkeleton({ rows = 6 }) {
     <div className={styles.tableWrap} role="status" aria-busy="true" aria-label="Cargando elementos">
       <table className={styles.table} aria-hidden="true">
         <thead>
-          <tr>{COLUMNS.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
+          <tr>{[...COLUMNS, 'Acciones'].map((c) => <th key={c} scope="col">{c}</th>)}</tr>
         </thead>
         <tbody>
           {Array.from({ length: rows }, (_, i) => (

@@ -1,6 +1,6 @@
 # Arquitectura de autenticación V1
 
-**Estado: diseño, pendiente de revisión final.** Nada de esto está implementado. Decisiones formales en `adr-001-arquitectura-seguridad-v1.md`.
+**Estado: diseño; alcance académico de la fase 1 implementado (Authentication Foundation V1).** El BFF con OIDC, las sesiones en memoria, `UserAccount`, el script de cuentas, `GET /api/me` y la protección de `/api` están en el código y probados con un proveedor OIDC simulado; la configuración y la prueba con Auth0 real y la migración en AuraDB están pendientes. RBAC (fase 2) y auditoría (fase 3) también están implementados en el código (`permissions-matrix-v1.md`, §5.1; `audit-trail-architecture-v1.md`, §9). Diferencias entre este diseño y lo implementado: §11. Decisiones formales en `adr-001-arquitectura-seguridad-v1.md`.
 
 **Alcance académico** (`README.md`): Auth0 Free con OIDC y patrón BFF (§4), sesiones en memoria (§4, §6), cuentas dadas de alta por script con (`issuer`, `subject`) (`propuesta-modelo-v0.4.md`). MFA y passkeys obligatorias (§3.1), invitaciones, recuperación administrativa avanzada (§8) y la comparativa de §3.2 se conservan como análisis y **mejoras futuras**.
 
@@ -232,3 +232,23 @@ Si se pierde el acceso a la consola del IdP: recuperación según el proveedor; 
 | Secretos | `backend/.env` local (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `SESSION_*`) | Gestor de secretos del alojamiento |
 | Modo | `AUTH_MODE=required`; `disabled` solo permitido si `NODE_ENV !== 'production'` y solo para pruebas | `AUTH_MODE=required` obligatorio; el arranque falla si no |
 | Pruebas automáticas | IdP simulado (emisor OIDC de prueba en memoria o funciones inyectadas); nunca el IdP real | — |
+
+## 11. Implementación V1 (Authentication Foundation)
+
+Implementado en la fase 1 (contrato completo en `docs/arquitectura/api-autenticacion.md`; configuración de Auth0 en `auth0-setup-v1.md`; modelo en `docs/modelo-datos/modelo-grafo-v0.4.md`). Lo que no figura aquí sigue como en el diseño.
+
+| Aspecto | Diseño (§§ anteriores) | Implementación V1 | Motivo |
+|---|---|---|---|
+| Variables | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `SESSION_*`, `AUTH_MODE` (§10) | `AUTH0_ISSUER`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_CALLBACK_URL`; `FRONTEND_ORIGIN` hace de `APP_ORIGIN`. Sin `AUTH_MODE` ni `SESSION_*` | Especificación de la fase 1. Sin modo «desactivado»: en desarrollo, sin variables, la API sigue protegida y el login informa `not_configured`; en producción no arranca. Los parámetros de sesión son constantes del código. |
+| Contexto de la petición | `req.auth = { accountId, role, permissions, sessionId, … }` (§5) | `req.user = { id, displayName, role }` y `req.requestId` | Los permisos no se guardan en la petición: `authorize(permiso)` los consulta en `policy.js` a partir del rol. El id de sesión no se expone a los manejadores. |
+| Consulta de la cuenta | Caché ≤ 30 s (§5) | Consulta a Neo4j (`executeRead`) en **cada** petición protegida, sin caché | Más simple y más estricto: una cuenta desactivada pierde el acceso en la petición siguiente. |
+| `GET /api/me` | `{ accountId, displayName, role, permissions }` (§9) | `{ id, displayName, role, permissions }` | `permissions` desde RBAC V1, derivados del rol de la `UserAccount`. |
+| Cookies | `__Host-mapati_session` en producción (§6) | `mapati_session` / `mapati_login` en desarrollo; `__Host-mapati_session` / `__Host-mapati_login` en producción | Como el diseño; también la cookie de transacción. |
+| CSRF | `Origin` o, en su defecto, `Referer` (§7) | Solo `Origin`, exacto; sin `Origin` → 403 | Comprobación estricta pedida por la fase 1; los navegadores actuales envían `Origin` en `POST`, `PATCH`, `PUT` y `DELETE`. |
+| Desactivación | Borrar todas las sesiones de la cuenta (§4) | La sesión se invalida en la siguiente petición (el middleware comprueba `active`) | No hay operación de desactivación en la fase 1; el efecto es igualmente inmediato a efectos de acceso. |
+| 401 en el frontend | `queryClient.clear()` y aviso «La sesión ha caducado» (§9) | La sesión se marca como cerrada, `RequireAuth` redirige a `/login?returnTo=…` y la pantalla de acceso elimina de la caché los datos protegidos. Además (RBAC V1), si cambia el usuario de la sesión se eliminan los datos del anterior, y un 403 vuelve a pedir `GET /api/me` | Mismo efecto (sin datos anteriores visibles, sin bucles); sin aviso específico de caducidad. |
+| Actividad de la sesión | Caducidad deslizante (§4) | Igual, salvo `GET /api/health/neo4j`, que exige sesión pero no renueva la inactividad | La barra superior lo consulta cada 30 s: si contara como actividad, una pestaña abierta sin uso nunca caducaría. |
+| `displayName` | Claim `name` (propuesta v0.4) | `name`, o `nickname` si `name` es un email; nunca un valor con forma de email | Auth0 usa el email como `name` de los usuarios de base de datos sin nombre; el modelo no almacena email. |
+| Script de cuentas | Alta, cambio de rol o estado, vínculo con técnico | Solo alta (`users:create`), con simulación sin `--apply` y negativa a escribir si el backend está en marcha; auditada (`user.created`, actor `system`) | RBAC V1 no añade cambios de rol ni de estado (no se pidieron); cualquier operación futura de ese tipo debe proteger al último `admin` en la misma transacción. `REPRESENTS` no se implementa todavía. |
+| Health | `GET /api/health/neo4j` autenticado en la fase 2 (D-11) | Autenticado desde la fase 1 y con `system:health` (admin, operator) desde la fase 2; `GET /api/health` sin `uptimeSeconds` | Especificación de las fases 1 y 2. El frontend no lo consulta para `viewer`. |
+| Cliente OIDC | `openid-client` (D-3) | `openid-client` 6.9.1 (ESM, Node ≥ 24), descubrimiento, PKCE S256, `state`, `nonce`, verificación de firma del ID token por JWKS (`enableNonRepudiationChecks`), `client_secret_post` | — |

@@ -10,6 +10,7 @@ import { createTechniciansRouter } from '../../src/routes/technicians.routes.js'
 import { createIncidentService, INCIDENT_MESSAGES as IM } from '../../src/services/incident.service.js';
 import { createTechnicianService, TECHNICIAN_MESSAGES as TM } from '../../src/services/technician.service.js';
 import { EMPTY_BODY_MESSAGE } from '../../src/validation/element.validation.js';
+import { asUser, TEST_USERS } from '../helpers/test-actor.js';
 import { createFakeDb } from '../helpers/fake-neo4j.js';
 import { createIncidentGraph } from '../helpers/fake-incident-graph.js';
 import { combineOnRun, createTechnicianStore } from '../helpers/fake-technician-store.js';
@@ -29,6 +30,8 @@ let baseUrl;
 let graph;
 let db;
 let services;
+/** Usuario de las peticiones (req.user); por defecto admin. */
+let currentUser = TEST_USERS.admin;
 
 function reset() {
   graph = createIncidentGraph({ elements: [{ id: EL, name: 'NAS-01', kind: 'storage', status: 'active' }] });
@@ -44,6 +47,7 @@ function reset() {
 function buildApp() {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
+  app.use(asUser(() => currentUser));
   const proxy = (key) => new Proxy({}, { get: (_, name) => (...args) => services[key][name](...args) });
   app.use('/api/incidents', createIncidentsRouter(proxy('incident')));
   app.use('/api/technicians', createTechniciansRouter(proxy('technician')));
@@ -91,7 +95,48 @@ describe('API de técnicos', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  beforeEach(() => reset());
+  beforeEach(() => {
+    currentUser = TEST_USERS.admin;
+    reset();
+  });
+
+  describe('email por rol (technicians:read-contact, D-6)', () => {
+    it('viewer no recibe la propiedad email en listado ni en detalle; operator y admin sí', async () => {
+      const ana = await createTechnician({ name: 'Ana', email: 'ana@example.com' });
+      currentUser = TEST_USERS.viewer;
+      const list = await request('GET', '/api/technicians');
+      assert.equal(list.status, 200);
+      assert.ok(list.body.data.length > 0);
+      for (const t of list.body.data) assert.ok(!Object.hasOwn(t, 'email'), 'sin la propiedad, no solo vacía');
+      const one = await request('GET', `/api/technicians/${ana.id}`);
+      assert.ok(!Object.hasOwn(one.body.data, 'email'));
+      assert.doesNotMatch(list.text + one.text, /ana@example\.com/);
+
+      for (const role of ['operator', 'admin']) {
+        currentUser = TEST_USERS[role];
+        assert.equal((await request('GET', `/api/technicians/${ana.id}`)).body.data.email, 'ana@example.com', role);
+      }
+    });
+
+    it('viewer: las respuestas de incidentes con técnico no incluyen email', async () => {
+      const ana = await createTechnician({ name: 'Ana', email: 'ana@example.com' });
+      const incident = await createIncident();
+      assert.equal((await request('PUT', `/api/incidents/${incident.id}/technician`, { technicianId: ana.id })).status, 200);
+      currentUser = TEST_USERS.viewer;
+      const res = await request('GET', `/api/incidents/${incident.id}`);
+      assert.equal(res.body.data.technician.id, ana.id);
+      assert.doesNotMatch(res.text, /@/);
+    });
+
+    it('viewer y operator no pueden crear técnicos (403); admin sí', async () => {
+      for (const role of ['viewer', 'operator']) {
+        currentUser = TEST_USERS[role];
+        assert.equal((await request('POST', '/api/technicians', { name: 'X' })).status, 403, role);
+      }
+      currentUser = TEST_USERS.admin;
+      assert.equal((await request('POST', '/api/technicians', { name: 'X' })).status, 201);
+    });
+  });
 
   describe('POST /api/technicians', () => {
     it('201 con Location, active true y email normalizado', async () => {
@@ -179,7 +224,7 @@ describe('API de técnicos', () => {
       const t = await createTechnician({ name: 'Ana' });
       const notJson = await request('PATCH', `/api/technicians/${t.id}`, '{"name":"B"}', { 'content-type': 'text/plain' });
       assertError(notJson, 400);
-      services.technician = { updateTechnician: async () => { throw new Error('Neo4j: detalle interno'); } };
+      services.technician = { forActor() { return this; }, updateTechnician: async () => { throw new Error('Neo4j: detalle interno'); } };
       const boom = await request('PATCH', `/api/technicians/${t.id}`, { name: 'B' });
       assertError(boom, 500, 'Error interno del servidor.');
       assert.doesNotMatch(boom.text, /detalle interno/);

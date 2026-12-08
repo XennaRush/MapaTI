@@ -10,6 +10,7 @@ import { createElementsRouter } from '../../src/routes/elements.routes.js';
 import { createImpactRouter } from '../../src/routes/impact.routes.js';
 import { createElementService } from '../../src/services/element.service.js';
 import { createImpactService } from '../../src/services/impact.service.js';
+import { asUser } from '../helpers/test-actor.js';
 import { createFakeDb, FIXED_NOW } from '../helpers/fake-neo4j.js';
 import { chain, createImpactGraph, element } from '../helpers/fake-impact-graph.js';
 
@@ -54,6 +55,7 @@ function reset(dbOptions = {}) {
 function buildApp() {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
+  app.use(asUser());
   const elementDb = createFakeDb({
     onRun: () => [{ e: { labels: ['Element'], properties: { ...ELEMENTS[0], createdAt: FIXED_NOW, updatedAt: FIXED_NOW } } }],
   });

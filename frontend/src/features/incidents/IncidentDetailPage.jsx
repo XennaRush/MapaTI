@@ -10,6 +10,7 @@ import { ErrorState, Skeleton } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { formatDateTime, kindLabel } from '../../utils/format.js';
 import { isUuid } from '../../utils/uuid.js';
+import { useCan } from '../auth/permissions.js';
 import layout from '../elements/elements.module.css';
 import { IncidentStatusBadge, LifecycleSteps, SeverityBadge } from './IncidentBadges.jsx';
 import { IncidentForm } from './IncidentForm.jsx';
@@ -114,10 +115,14 @@ function IncidentDetail({ incident, refreshing, onRefresh, fromSearch, onResult 
   const technicianHeadingRef = useRef(null);
   const editing = editBase !== null;
   const busy = mutating || editing;
-  const next = nextTransition(incident.status);
+  // RBAC V1: cada acción solo aparece con su permiso (la autoridad es el backend).
+  const allowed = useCan();
+  const mayEdit = canEdit(incident.status) && allowed('incidents:write');
+  const mayDelete = canDelete(incident.status) && allowed('incidents:delete');
+  const next = allowed('incidents:transition') ? nextTransition(incident.status) : null;
 
   const startEdit = () => {
-    if (busy || !canEdit(incident.status)) return;
+    if (busy || !mayEdit) return;
     update.reset();
     onResult(null);
     setEditBase(incident);
@@ -203,10 +208,10 @@ function IncidentDetail({ incident, refreshing, onRefresh, fromSearch, onResult 
                     {transition.isPending ? next.pendingLabel : next.label}
                   </button>
                 )}
-                {canEdit(incident.status) && (
+                {mayEdit && (
                   <button type="button" className={common.button} onClick={startEdit} disabled={busy}>Editar</button>
                 )}
-                {canDelete(incident.status) && (
+                {mayDelete && (
                   <button type="button" className={`${common.button}`} onClick={() => !busy && setConfirmDelete(true)} disabled={busy}>
                     {remove.isPending ? 'Eliminando…' : 'Eliminar'}
                   </button>
@@ -221,7 +226,7 @@ function IncidentDetail({ incident, refreshing, onRefresh, fromSearch, onResult 
 
           <div className={`${styles.section} ${styles.block}`}>
             <LifecycleSteps status={incident.status} />
-            {!next && incident.status === 'closed' && (
+            {incident.status === 'closed' && (
               <p className={styles.note}>Incidente cerrado: es el estado final y no admite más cambios.</p>
             )}
             {!editing && !canEdit(incident.status) && incident.status !== 'closed' && (

@@ -9,6 +9,7 @@ import { createElementIncidentsRouter, createIncidentsRouter } from '../../src/r
 import { createRelationshipsRouter } from '../../src/routes/relationships.routes.js';
 import { createIncidentService, INCIDENT_MESSAGES as M } from '../../src/services/incident.service.js';
 import { EMPTY_BODY_MESSAGE } from '../../src/validation/element.validation.js';
+import { asUser } from '../helpers/test-actor.js';
 import { createFakeDb } from '../helpers/fake-neo4j.js';
 import { clockAt, createIncidentGraph } from '../helpers/fake-incident-graph.js';
 
@@ -47,6 +48,7 @@ function reset({ dbOptions = {}, writeQueue = new WriteQueue() } = {}) {
 function buildApp() {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
+  app.use(asUser());
   const proxy = new Proxy({}, { get: (_, name) => (...args) => current[name](...args) });
   // Mismo montaje que app.js: el router de relaciones convive bajo /api/elements.
   app.use('/api/elements', createRelationshipsRouter({}));

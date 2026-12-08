@@ -8,6 +8,7 @@ import { errorHandler, notFoundHandler } from '../../src/middleware/error-handle
 import { ELEMENT_QUERIES } from '../../src/repositories/element.repository.js';
 import { createElementsRouter } from '../../src/routes/elements.routes.js';
 import { createElementService } from '../../src/services/element.service.js';
+import { asUser } from '../helpers/test-actor.js';
 import {
   createElementStore, createFakeDb, fakeNode, FIXED_NOW, scriptedQueries,
 } from '../helpers/fake-neo4j.js';
@@ -35,7 +36,9 @@ let writeQueue;
 function buildApp() {
   const app = express();
   app.use(express.json({ limit: '100kb' }));
+  app.use(asUser());
   app.use('/api/elements', createElementsRouter({
+    forActor: (...args) => currentService.forActor(...args),
     createElement: (...args) => currentService.createElement(...args),
     getElementById: (...args) => currentService.getElementById(...args),
     listElements: (...args) => currentService.listElements(...args),

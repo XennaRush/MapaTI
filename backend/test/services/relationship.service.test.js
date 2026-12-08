@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { AUDIT_QUERIES } from '../../src/repositories/audit.repository.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../src/errors/http-errors.js';
 import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS, WriteQueue, WriteQueueFullError } from '../../src/infrastructure/write-queue.js';
 import { RELATIONSHIP_QUERIES as Q } from '../../src/repositories/relationship.repository.js';
@@ -9,6 +10,7 @@ import {
   createRelationshipService,
   RELATIONSHIP_MESSAGES as M,
 } from '../../src/services/relationship.service.js';
+import { TEST_ACTOR } from '../helpers/test-actor.js';
 import { createFakeDb, scriptedQueries } from '../helpers/fake-neo4j.js';
 import { createRelationshipGraph } from '../helpers/fake-relationship-graph.js';
 
@@ -47,11 +49,12 @@ function spyQueue() {
 function setup({ graph: graphInput = {}, onRun, dbOptions = {}, queue = spyQueue() } = {}) {
   const graph = createRelationshipGraph({ elements: ELEMENTS, ...graphInput });
   const db = createFakeDb({ onRun: onRun ?? graph.onRun, ...dbOptions });
-  const service = createRelationshipService({ openSession: db.openSession, writeQueue: queue });
+  const service = createRelationshipService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
   return { service, db, graph, queue };
 }
 
-const queriesRun = (db) => db.calls.runs.map((r) => Object.keys(Q).find((k) => Q[k] === r.query));
+/** Consultas ejecutadas, por nombre; el alta del AuditEvent aparece como 'AUDIT_EVENT'. */
+const queriesRun = (db) => db.calls.runs.map((r) => (r.query === AUDIT_QUERIES.CREATE_AUDIT_EVENT ? 'AUDIT_EVENT' : Object.keys(Q).find((k) => Q[k] === r.query)));
 
 /** Comprueba el tipo y el mensaje exacto de un error HTTP. */
 function httpError(Type, message) {
@@ -87,9 +90,15 @@ describe('DEPENDS_ON: createDependency', () => {
 
     assert.deepEqual(result, { dependentId: A, requiredId: B });
     assert.deepEqual(graph.deps, [{ from: A, to: B }]);
-    assert.deepEqual(queriesRun(db), ['GET_PAIR_STATE', 'DEPENDENCY_EXISTS', 'WOULD_CREATE_CYCLE', 'CREATE_DEPENDENCY']);
+    // El AuditEvent se escribe al final, en la misma transacción.
+    assert.deepEqual(queriesRun(db), ['GET_PAIR_STATE', 'DEPENDENCY_EXISTS', 'WOULD_CREATE_CYCLE', 'CREATE_DEPENDENCY', 'AUDIT_EVENT']);
     assert.deepEqual(db.calls.runs[0].params, { firstId: A, secondId: B });
-    for (const run of db.calls.runs.slice(1)) assert.deepEqual(run.params, { fromId: A, toId: B });
+    for (const run of db.calls.runs.slice(1, -1)) assert.deepEqual(run.params, { fromId: A, toId: B });
+    assert.equal(db.calls.committedAuditEvents.length, 1);
+    assert.deepEqual({ ...db.calls.committedAuditEvents[0], id: 'x' }, {
+      id: 'x', actorId: TEST_ACTOR.actorId, requestId: TEST_ACTOR.requestId,
+      action: 'dependency.created', resourceType: 'Dependency', resourceId: `${A}:${B}`, outcome: 'success',
+    });
     assert.equal(queue.enqueueCalls, 1);
     assert.equal(db.calls.executeWrite.length, 1);
     assert.equal(db.calls.executeWrite[0].config.timeout, NEO4J_WRITE_TRANSACTION_TIMEOUT_MS);
@@ -214,8 +223,10 @@ describe('DEPENDS_ON: deleteDependency', () => {
     const { service, db, graph, queue } = setup({ graph: { dependsOn: [[A, B], [B, C]] } });
     assert.equal(await service.deleteDependency(A, B), undefined);
     assert.deepEqual(graph.deps, [{ from: B, to: C }]);
-    assert.deepEqual(queriesRun(db), ['GET_PAIR_STATE', 'DELETE_DEPENDENCY']);
+    assert.deepEqual(queriesRun(db), ['GET_PAIR_STATE', 'DELETE_DEPENDENCY', 'AUDIT_EVENT']);
     assert.deepEqual(db.calls.runs[1].params, { fromId: A, toId: B });
+    assert.equal(db.calls.committedAuditEvents[0].action, 'dependency.deleted');
+    assert.equal(db.calls.committedAuditEvents[0].resourceId, `${A}:${B}`);
     assert.equal(queue.enqueueCalls, 1);
     assert.equal(db.calls.sessionsClosed, 1);
   });
@@ -294,7 +305,10 @@ describe('CONNECTED_TO: createConnection', () => {
 
     assert.deepEqual(result, { elementId: B, connectedElementId: A });
     assert.deepEqual(graph.conns, [{ from: A, to: B }]);
-    assert.deepEqual(queriesRun(db), ['GET_PAIR_STATE', 'CONNECTION_EXISTS', 'CREATE_CONNECTION']);
+    assert.deepEqual(queriesRun(db), ['GET_PAIR_STATE', 'CONNECTION_EXISTS', 'CREATE_CONNECTION', 'AUDIT_EVENT']);
+    // Id de la conexión: los dos UUID ordenados, sea cual sea el orden de la petición.
+    assert.equal(db.calls.committedAuditEvents[0].action, 'connection.created');
+    assert.equal(db.calls.committedAuditEvents[0].resourceId, [A, B].sort().join(':'));
     assert.deepEqual(db.calls.runs[0].params, { firstId: B, secondId: A });
     assert.deepEqual(db.calls.runs[1].params, { lowId: A, highId: B });
     assert.deepEqual(db.calls.runs[2].params, { lowId: A, highId: B });
@@ -488,7 +502,7 @@ function slowGraphSetup({ queue, graph: graphInput = {} }) {
     };
     return session;
   };
-  const service = createRelationshipService({ openSession, writeQueue: queue });
+  const service = createRelationshipService({ openSession, writeQueue: queue }).forActor(TEST_ACTOR);
   return { service, graph, maxRunning: () => maxRunning };
 }
 

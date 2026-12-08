@@ -8,6 +8,7 @@ import { Notice } from '../../components/common/Notice.jsx';
 import { Badge } from '../../components/common/StatusBadge.jsx';
 import common from '../../components/common/common.module.css';
 import { TECHNICIAN_SEARCH_MAX_LENGTH } from '../../services/api/contracts.js';
+import { useCan } from '../auth/permissions.js';
 import { technicianKeys, useActiveTechnicianOptions } from '../technicians/useTechnicians.js';
 import { canChangeAssignment, failureResult, incidentStatusLabel } from './incidentModel.js';
 import { useAssignTechnician, useUnassignTechnician } from './useIncidents.js';
@@ -27,6 +28,8 @@ const SEARCH_DEBOUNCE_MS = 300;
  *   conserva) y se puede desasignar, pero el selector solo ofrece activos.
  * - El detalle del incidente no incluye el email del técnico, ni se muestra.
  * - El nombre enlaza con la ficha del técnico (/technicians/:id).
+ * - RBAC V1: asignar, reasignar y desasignar exigen `incidents:assign`; sin
+ *   él solo se muestra el técnico asignado.
  *
  * @param {object} props
  * @param {object} props.incident
@@ -43,7 +46,8 @@ export function IncidentTechnician({ incident, locked, onResult, headingRef }) {
   const lock = useRef(false);
   const headingId = useId();
   const technician = incident.technician;
-  const changeable = canChangeAssignment(incident.status);
+  const mayAssign = useCan()('incidents:assign');
+  const changeable = mayAssign && canChangeAssignment(incident.status);
   const busy = locked || assign.isPending || unassign.isPending;
 
   const openPicker = () => {

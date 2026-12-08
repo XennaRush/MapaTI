@@ -9,6 +9,7 @@ import { ElementStatusBadge } from '../../components/common/StatusBadge.jsx';
 import { Skeleton } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { kindLabel } from '../../utils/format.js';
+import { useCan } from '../auth/permissions.js';
 import { ElementPicker } from './ElementPicker.jsx';
 import { CONNECTION, DEPENDENCY, REFRESHED_DETAIL } from './relationshipTypes.jsx';
 import { useConnections, useDependencies } from './useRelationships.js';
@@ -20,31 +21,35 @@ import styles from './relationships.module.css';
  * conexiones (CONNECTED_TO), con alta y baja mediante los endpoints del
  * backend. Siempre trabaja sobre el estado persistido del elemento: mientras
  * se edita (`locked`) no se permite ninguna operación.
+ *
+ * RBAC V1: sin `relationships:write` las relaciones se muestran en modo de
+ * solo lectura (sin botones de alta ni de baja).
  */
 export function ElementRelationships({ element, locked, fromSearch }) {
   const titleId = useId();
-  const canCreate = !locked && element.status === 'active';
+  const canManage = useCan()('relationships:write');
+  const canCreate = canManage && !locked && element.status === 'active';
   return (
     <section className={`${common.card} ${styles.area}`} aria-labelledby={titleId}>
       <h2 id={titleId} className={styles.areaTitle}>
         <Icon name="relationships" />
         Relaciones
       </h2>
-      {locked && (
+      {canManage && locked && (
         <p className={styles.areaNote} role="note">Guarda o cancela los cambios del elemento para gestionar sus relaciones.</p>
       )}
-      {!locked && element.status !== 'active' && (
+      {canManage && !locked && element.status !== 'active' && (
         <p className={styles.areaNote} role="note">
           El elemento está inactivo: no admite relaciones nuevas, pero sus relaciones se conservan y puedes eliminarlas.
         </p>
       )}
-      <DependenciesSection element={element} locked={locked} canCreate={canCreate} fromSearch={fromSearch} />
-      <ConnectionsSection element={element} locked={locked} canCreate={canCreate} fromSearch={fromSearch} />
+      <DependenciesSection element={element} locked={locked} canManage={canManage} canCreate={canCreate} fromSearch={fromSearch} />
+      <ConnectionsSection element={element} locked={locked} canManage={canManage} canCreate={canCreate} fromSearch={fromSearch} />
     </section>
   );
 }
 
-function DependenciesSection({ element, locked, canCreate, fromSearch }) {
+function DependenciesSection({ element, locked, canManage, canCreate, fromSearch }) {
   const query = useDependencies(element.id);
   const dependentsId = useId();
   return (
@@ -54,6 +59,7 @@ function DependenciesSection({ element, locked, canCreate, fromSearch }) {
       query={query}
       items={query.data?.dependsOn}
       locked={locked}
+      canManage={canManage}
       canCreate={canCreate}
       fromSearch={fromSearch}
       title="Este elemento depende de"
@@ -82,7 +88,7 @@ function DependenciesSection({ element, locked, canCreate, fromSearch }) {
   );
 }
 
-function ConnectionsSection({ element, locked, canCreate, fromSearch }) {
+function ConnectionsSection({ element, locked, canManage, canCreate, fromSearch }) {
   const query = useConnections(element.id);
   return (
     <RelationshipSection
@@ -91,6 +97,7 @@ function ConnectionsSection({ element, locked, canCreate, fromSearch }) {
       query={query}
       items={query.data?.connections}
       locked={locked}
+      canManage={canManage}
       canCreate={canCreate}
       fromSearch={fromSearch}
       title="Elementos conectados"
@@ -101,7 +108,7 @@ function ConnectionsSection({ element, locked, canCreate, fromSearch }) {
   );
 }
 
-function RelationshipSection({ config, element, query, items, locked, canCreate, fromSearch, title, description, emptyText, loadErrorTitle, children }) {
+function RelationshipSection({ config, element, query, items, locked, canManage, canCreate, fromSearch, title, description, emptyText, loadErrorTitle, children }) {
   const headingId = useId();
   const headingRef = useRef(null);
   const sectionRef = useRef(null);
@@ -117,15 +124,17 @@ function RelationshipSection({ config, element, query, items, locked, canCreate,
           {title}
           <code className={styles.typeTag}>{config.type}</code>
         </h3>
-        <button
-          type="button"
-          className={`${common.button} ${common.buttonSmall}`}
-          onClick={manager.openAdd}
-          disabled={!canCreate || manager.busy || !query.isSuccess}
-        >
-          <Icon name="plus" size={14} />
-          {config.add.open}
-        </button>
+        {canManage && (
+          <button
+            type="button"
+            className={`${common.button} ${common.buttonSmall}`}
+            onClick={manager.openAdd}
+            disabled={!canCreate || manager.busy || !query.isSuccess}
+          >
+            <Icon name="plus" size={14} />
+            {config.add.open}
+          </button>
+        )}
       </div>
       <p className={styles.sectionHint}>{description}</p>
 
@@ -159,16 +168,18 @@ function RelationshipSection({ config, element, query, items, locked, canCreate,
             return (
               <li key={n.id} className={styles.row}>
                 <NeighborSummary neighbor={n} fromSearch={fromSearch} icon={config.icon} iconTitle={config.symbolLabel} />
-                <button
-                  type="button"
-                  className={`${common.button} ${common.buttonSmall}`}
-                  onClick={() => manager.startRemove(n)}
-                  data-relationship-id={n.id}
-                  disabled={locked || manager.busy}
-                  aria-label={config.remove.action(n)}
-                >
-                  {removingThis ? config.remove.pending : 'Eliminar'}
-                </button>
+                {canManage && (
+                  <button
+                    type="button"
+                    className={`${common.button} ${common.buttonSmall}`}
+                    onClick={() => manager.startRemove(n)}
+                    data-relationship-id={n.id}
+                    disabled={locked || manager.busy}
+                    aria-label={config.remove.action(n)}
+                  >
+                    {removingThis ? config.remove.pending : 'Eliminar'}
+                  </button>
+                )}
               </li>
             );
           })}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { AUDIT_QUERIES } from '../../src/repositories/audit.repository.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../src/errors/http-errors.js';
 import { NEO4J_WRITE_TRANSACTION_TIMEOUT_MS, WriteQueue, WriteQueueFullError } from '../../src/infrastructure/write-queue.js';
 import { ELEMENT_QUERIES } from '../../src/repositories/element.repository.js';
@@ -11,6 +12,7 @@ import {
   buildReactivationWarnings,
   createElementService,
 } from '../../src/services/element.service.js';
+import { TEST_ACTOR } from '../helpers/test-actor.js';
 import {
   createElementStore, createFakeDb, fakeNode, FIXED_NOW, scriptedQueries,
 } from '../helpers/fake-neo4j.js';
@@ -42,7 +44,7 @@ function setup({ initial = [], failWith } = {}) {
   const store = createElementStore(initial);
   const db = createFakeDb({ onRun: store.onRun, failWith });
   const queue = spyQueue();
-  const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+  const service = createElementService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
   return { service, db, queue, store };
 }
 
@@ -128,7 +130,7 @@ describe('elementService.createElement', () => {
         return db.openSession();
       },
       writeQueue: queue,
-    });
+    }).forActor(TEST_ACTOR);
 
     await service.createElement({ name: 'A', kind: 'server' });
     assert.equal(queue.enqueueCalls, 1);
@@ -159,7 +161,7 @@ describe('elementService.createElement', () => {
       };
       return session;
     };
-    const service = createElementService({ openSession: slowOpen, writeQueue: new WriteQueue() });
+    const service = createElementService({ openSession: slowOpen, writeQueue: new WriteQueue() }).forActor(TEST_ACTOR);
 
     const created = await Promise.all(
       Array.from({ length: 5 }, (_, i) => service.createElement({ name: `E${i}`, kind: 'server' })),
@@ -213,7 +215,7 @@ describe('elementService.createElement', () => {
       };
       const db = createFakeDb({ onRun, replayWrite: true });
       const queue = spyQueue();
-      const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+      const service = createElementService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
       return { service, db, queue, attempts };
     }
 
@@ -260,7 +262,7 @@ describe('elementService.createElement', () => {
       const store = createElementStore();
       const closeError = Object.assign(new Error('socket closed by host.databases.neo4j.io'), { code: 'ServiceUnavailable' });
       const db = createFakeDb({ onRun: store.onRun, closeFailsWith: closeError });
-      const service = createElementService({ openSession: db.openSession, writeQueue: new WriteQueue() });
+      const service = createElementService({ openSession: db.openSession, writeQueue: new WriteQueue() }).forActor(TEST_ACTOR);
 
       return service.createElement({ name: 'A', kind: 'server' }).then((element) => {
         assert.equal(element.name, 'A');
@@ -276,7 +278,7 @@ describe('elementService.createElement', () => {
       const original = new Error('fallo de la transacción');
       const db = createFakeDb({ failWith: original, closeFailsWith: new Error('fallo al cerrar') });
       const queue = new WriteQueue();
-      const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+      const service = createElementService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
 
       await assert.rejects(service.createElement({ name: 'A', kind: 'server' }), (err) => err === original);
       assert.equal(queue.getStats().active, 0);
@@ -370,7 +372,7 @@ describe('elementService.listElements', () => {
       },
     });
     const queue = spyQueue();
-    const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+    const service = createElementService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
     return { service, db, queue };
   }
 
@@ -484,7 +486,7 @@ describe('ciclo de vida de Element', () => {
 
   function setupScripted(handlers, { replayWrite = false, queue = spyQueue() } = {}) {
     const db = createFakeDb({ onRun: scriptedQueries(handlers), replayWrite });
-    const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+    const service = createElementService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
     return { service, db, queue };
   }
 
@@ -512,7 +514,14 @@ describe('ciclo de vida de Element', () => {
     it('envía UPDATE_ELEMENT con el id normalizado y solo los cambios validados', async () => {
       const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({ name: 'SRV-DB-02' }) }] });
       await ctx.service.updateElement(ID.toUpperCase(), { name: '  SRV-DB-02 ', location: '   ' });
-      assert.equal(ctx.db.calls.runs.length, 1);
+      // UPDATE_ELEMENT y, en la misma transacción, el AuditEvent (sin los valores editados).
+      assert.equal(ctx.db.calls.runs.length, 2);
+      assert.equal(ctx.db.calls.runs[1].query, AUDIT_QUERIES.CREATE_AUDIT_EVENT);
+      assert.deepEqual(
+        [ctx.db.calls.runs[1].params.action, ctx.db.calls.runs[1].params.resourceId],
+        ['element.updated', ID],
+      );
+      assert.doesNotMatch(JSON.stringify(ctx.db.calls.runs[1].params), /SRV-DB-02/);
       const { query, params } = ctx.db.calls.runs[0];
       assert.equal(query, Q.UPDATE_ELEMENT);
       assert.deepEqual(params, { id: ID, changes: { name: 'SRV-DB-02', location: null } });
@@ -575,7 +584,7 @@ describe('ciclo de vida de Element', () => {
       const failure = new Error('fallo de Neo4j');
       const db = createFakeDb({ failWith: failure });
       const queue = spyQueue();
-      const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+      const service = createElementService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
       await assert.rejects(service.updateElement(ID, { name: 'A' }), (err) => err === failure);
       assert.equal(db.calls.sessionsClosed, 1);
       assert.equal(queue.getStats().active, 0);
@@ -584,8 +593,11 @@ describe('ciclo de vida de Element', () => {
     it('reintento ambiguo: repite la misma consulta con los mismos parámetros (updatedAt se recalcula en la base)', async () => {
       const ctx = setupScripted({ [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({}) }] }, { replayWrite: true });
       await ctx.service.updateElement(ID, { description: null });
-      assert.equal(ctx.db.calls.runs.length, 2);
-      assert.deepEqual(ctx.db.calls.runs[1], ctx.db.calls.runs[0]);
+      // Dos intentos de [UPDATE_ELEMENT, AuditEvent]: el evento reutiliza su id (MERGE idempotente).
+      assert.equal(ctx.db.calls.runs.length, 4);
+      assert.deepEqual(ctx.db.calls.runs[2], ctx.db.calls.runs[0]);
+      assert.deepEqual(ctx.db.calls.runs[3], ctx.db.calls.runs[1]);
+      assert.equal(ctx.db.calls.committedAuditEvents.length, 1);
       assert.equal(ctx.queue.enqueueCalls, 1);
     });
   });
@@ -601,8 +613,10 @@ describe('ciclo de vida de Element', () => {
     it('lee el estado y aplica la transición en la misma transacción, en ese orden', async () => {
       const ctx = setupDeactivation();
       const result = await ctx.service.deactivateElement(ID.toUpperCase());
-      assert.deepEqual(ctx.db.calls.runs.map((r) => r.query), [Q.GET_DEACTIVATION_STATE, Q.DEACTIVATE_ELEMENT]);
-      assert.deepEqual(ctx.db.calls.runs.map((r) => r.params), [{ id: ID }, { id: ID }]);
+      assert.deepEqual(ctx.db.calls.runs.map((r) => r.query),
+        [Q.GET_DEACTIVATION_STATE, Q.DEACTIVATE_ELEMENT, AUDIT_QUERIES.CREATE_AUDIT_EVENT]);
+      assert.deepEqual(ctx.db.calls.runs.slice(0, 2).map((r) => r.params), [{ id: ID }, { id: ID }]);
+      assert.equal(ctx.db.calls.runs[2].params.action, 'element.deactivated');
       assertSingleWrite(ctx);
       assert.equal(result.element.status, 'inactive');
     });
@@ -681,8 +695,10 @@ describe('ciclo de vida de Element', () => {
     it('lee el estado y aplica la transición en la misma transacción, en ese orden', async () => {
       const ctx = setupReactivation();
       const result = await ctx.service.reactivateElement(ID);
-      assert.deepEqual(ctx.db.calls.runs.map((r) => r.query), [Q.GET_REACTIVATION_STATE, Q.REACTIVATE_ELEMENT]);
-      assert.deepEqual(ctx.db.calls.runs.map((r) => r.params), [{ id: ID }, { id: ID }]);
+      assert.deepEqual(ctx.db.calls.runs.map((r) => r.query),
+        [Q.GET_REACTIVATION_STATE, Q.REACTIVATE_ELEMENT, AUDIT_QUERIES.CREATE_AUDIT_EVENT]);
+      assert.deepEqual(ctx.db.calls.runs.slice(0, 2).map((r) => r.params), [{ id: ID }, { id: ID }]);
+      assert.equal(ctx.db.calls.runs[2].params.action, 'element.reactivated');
       assertSingleWrite(ctx);
       assert.equal(result.element.status, 'active');
     });
@@ -748,7 +764,7 @@ describe('ciclo de vida de Element', () => {
         };
         const db = createFakeDb();
         const queue = spyQueue();
-        const service = createElementService({ openSession: db.openSession, writeQueue: queue, repository });
+        const service = createElementService({ openSession: db.openSession, writeQueue: queue, repository }).forActor(TEST_ACTOR);
         await assertRejectsWith(service.reactivateElement(ID), ConflictError, 409, UNVERIFIED);
         assert.equal(transitionCalls, 0);
         assert.equal(db.calls.sessionsClosed, 1);
@@ -813,7 +829,7 @@ describe('ciclo de vida de Element', () => {
           return db.openSession();
         },
         writeQueue: queue,
-      });
+      }).forActor(TEST_ACTOR);
 
       await service.createElement({ name: 'A', kind: 'server' });
       await service.updateElement(ID, { name: 'B' });
@@ -854,7 +870,7 @@ describe('ciclo de vida de Element', () => {
         };
         return session;
       };
-      const service = createElementService({ openSession: slowOpen, writeQueue: new WriteQueue() });
+      const service = createElementService({ openSession: slowOpen, writeQueue: new WriteQueue() }).forActor(TEST_ACTOR);
 
       await Promise.all([
         service.updateElement(ID, { name: 'A' }),
@@ -869,7 +885,7 @@ describe('ciclo de vida de Element', () => {
     it('un error de la cola (503) se propaga sin abrir sesión', async () => {
       const db = createFakeDb();
       const fullQueue = { enqueue: () => Promise.reject(new WriteQueueFullError()) };
-      const service = createElementService({ openSession: db.openSession, writeQueue: fullQueue });
+      const service = createElementService({ openSession: db.openSession, writeQueue: fullQueue }).forActor(TEST_ACTOR);
       for (const call of [
         () => service.updateElement(ID, { name: 'A' }),
         () => service.deactivateElement(ID),
@@ -889,7 +905,7 @@ describe('ciclo de vida de Element', () => {
         }),
         closeFailsWith: Object.assign(new Error('socket cerrado'), { code: 'ServiceUnavailable' }),
       });
-      const service = createElementService({ openSession: db.openSession, writeQueue: new WriteQueue() });
+      const service = createElementService({ openSession: db.openSession, writeQueue: new WriteQueue() }).forActor(TEST_ACTOR);
       const { element } = await service.deactivateElement(ID);
       assert.equal(element.status, 'inactive');
       assert.equal(logged.mock.callCount(), 1);
@@ -903,7 +919,7 @@ describe('ciclo de vida de Element', () => {
           [Q.UPDATE_ELEMENT]: () => [{ e: nodeWith({}) }],
         }),
       });
-      const service = createElementService({ openSession: db.openSession, writeQueue: queue });
+      const service = createElementService({ openSession: db.openSession, writeQueue: queue }).forActor(TEST_ACTOR);
       await assert.rejects(service.deactivateElement(ID), ConflictError);
       await service.updateElement(ID, { name: 'B' });
       assert.equal(queue.getStats().active, 0);
@@ -927,7 +943,7 @@ describe('ciclo de vida de Element', () => {
           [Q.DEACTIVATE_ELEMENT]: () => [{ e: nodeWith({ status: 'inactive' }) }],
         }),
       });
-      const service = createElementService({ openSession: db.openSession, writeQueue: new WriteQueue() });
+      const service = createElementService({ openSession: db.openSession, writeQueue: new WriteQueue() }).forActor(TEST_ACTOR);
       await assert.rejects(service.deactivateElement(ID), ConflictError);
     });
   });

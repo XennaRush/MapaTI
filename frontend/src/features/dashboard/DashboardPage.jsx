@@ -7,9 +7,9 @@ import { Badge } from '../../components/common/StatusBadge.jsx';
 import { EmptyState, ErrorState, PageHeader, Skeleton } from '../../components/common/ViewStates.jsx';
 import common from '../../components/common/common.module.css';
 import { INCIDENT_SEVERITIES } from '../../services/api/contracts.js';
+import { useCan } from '../auth/permissions.js';
 import {
   formatDateTime,
-  formatDuration,
   formatNumber,
   incidentStatusLabel,
   INCIDENT_STATUS_TONES,
@@ -39,10 +39,11 @@ export function DashboardPage() {
   const neo4j = useNeo4jHealth();
   const refreshing = summary.isFetching || backend.isFetching || neo4j.isFetching;
 
+  const can = useCan();
   const refresh = () => {
     summary.refetch();
     backend.refetch();
-    neo4j.refetch();
+    if (neo4j.allowed) neo4j.refetch();
   };
 
   const generatedAt = summary.data ? formatDateTime(summary.data.generatedAt) : null;
@@ -77,11 +78,11 @@ export function DashboardPage() {
             badge: <Badge tone="success">En línea</Badge>,
             facts: [
               ['Servicio', data.service],
-              ['Tiempo en ejecución', formatDuration(data.uptimeSeconds) ?? '—'],
               ['Comprobado', formatDateTime(data.timestamp) ?? '—'],
             ],
           })}
         />
+        {neo4j.allowed && (
         <StatusCard
           title="Base de datos Neo4j"
           icon="database"
@@ -99,11 +100,12 @@ export function DashboardPage() {
               message: data.message,
             })}
         />
+        )}
       </div>
 
       <h2 className={styles.sectionTitle}>Accesos rápidos</h2>
       <nav aria-label="Accesos rápidos" className={styles.moduleGrid}>
-        {MODULES.filter((m) => m.key !== 'dashboard').map((m) => <ModuleCard key={m.key} module={m} />)}
+        {MODULES.filter((m) => m.key !== 'dashboard' && can(m.permission)).map((m) => <ModuleCard key={m.key} module={m} />)}
       </nav>
     </>
   );
@@ -112,6 +114,7 @@ export function DashboardPage() {
 /* ---------- Métricas */
 
 function SummarySections({ summary }) {
+  const can = useCan();
   if (summary.isPending) return <SummarySkeleton />;
   if (!summary.data) {
     return (
@@ -144,10 +147,10 @@ function SummarySections({ summary }) {
           <EmptyState
             title="Todavía no hay datos"
             description="Registra los elementos de la infraestructura, los técnicos y los incidentes para ver aquí su estado."
-            action={(
+            action={(can('elements:write') || can('technicians:write')) && (
               <>
-                <Link to="/elements/new" className={`${common.button} ${common.buttonPrimary}`}><Icon name="plus" size={16} />Nuevo elemento</Link>
-                <Link to="/technicians/new" className={common.button}><Icon name="plus" size={16} />Nuevo técnico</Link>
+                {can('elements:write') && <Link to="/elements/new" className={`${common.button} ${common.buttonPrimary}`}><Icon name="plus" size={16} />Nuevo elemento</Link>}
+                {can('technicians:write') && <Link to="/technicians/new" className={common.button}><Icon name="plus" size={16} />Nuevo técnico</Link>}
               </>
             )}
           />
@@ -300,11 +303,12 @@ function Workload({ workload, withActiveIncidents }) {
 }
 
 function RecentIncidents({ recent }) {
+  const can = useCan();
   if (recent.length === 0) {
     return (
       <div className={`${common.card} ${styles.panel}`}>
         <p className={styles.panelEmpty}>No hay incidentes registrados.</p>
-        <Link to="/incidents/new" className={common.button}><Icon name="plus" size={16} />Nuevo incidente</Link>
+        {can('incidents:write') && <Link to="/incidents/new" className={common.button}><Icon name="plus" size={16} />Nuevo incidente</Link>}
       </div>
     );
   }

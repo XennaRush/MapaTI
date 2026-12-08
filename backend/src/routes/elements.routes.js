@@ -1,6 +1,7 @@
-import { Router } from 'express';
-
 import { rejectNonJsonBody } from '../middleware/empty-body.js';
+import { actorOf } from '../security/actor.js';
+import { byIdParam, newResource } from '../security/audit-resources.js';
+import { authorize, createSecureRouter } from '../security/authorize.js';
 
 /**
  * Rutas HTTP de Element. Solo traducen HTTP <-> servicio: la validación y la
@@ -12,35 +13,35 @@ import { rejectNonJsonBody } from '../middleware/empty-body.js';
  * reactivar, { status: 'ok', data: <elemento>, warnings: [...] }.
  */
 export function createElementsRouter(elementService) {
-  const router = Router();
+  const router = createSecureRouter();
 
-  router.get('/', async (req, res) => {
+  router.get('/', authorize('elements:read'), async (req, res) => {
     const { items, pagination } = await elementService.listElements(req.query);
     res.json({ status: 'ok', data: items, pagination });
   });
 
-  router.post('/', async (req, res) => {
-    const element = await elementService.createElement(req.body);
+  router.post('/', authorize('elements:write', { resource: newResource('Element') }), async (req, res) => {
+    const element = await elementService.forActor(actorOf(req)).createElement(req.body);
     res.status(201).location(`${req.baseUrl}/${element.id}`).json({ status: 'ok', data: element });
   });
 
-  router.get('/:id', async (req, res) => {
+  router.get('/:id', authorize('elements:read'), async (req, res) => {
     const element = await elementService.getElementById(req.params.id);
     res.json({ status: 'ok', data: element });
   });
 
-  router.patch('/:id', async (req, res) => {
-    const element = await elementService.updateElement(req.params.id, req.body);
+  router.patch('/:id', authorize('elements:write', { resource: byIdParam('Element') }), async (req, res) => {
+    const element = await elementService.forActor(actorOf(req)).updateElement(req.params.id, req.body);
     res.json({ status: 'ok', data: element });
   });
 
-  router.post('/:id/deactivate', rejectNonJsonBody, async (req, res) => {
-    const { element, warnings } = await elementService.deactivateElement(req.params.id, req.body);
+  router.post('/:id/deactivate', authorize('elements:lifecycle', { resource: byIdParam('Element') }), rejectNonJsonBody, async (req, res) => {
+    const { element, warnings } = await elementService.forActor(actorOf(req)).deactivateElement(req.params.id, req.body);
     res.json({ status: 'ok', data: element, warnings });
   });
 
-  router.post('/:id/reactivate', rejectNonJsonBody, async (req, res) => {
-    const { element, warnings } = await elementService.reactivateElement(req.params.id, req.body);
+  router.post('/:id/reactivate', authorize('elements:lifecycle', { resource: byIdParam('Element') }), rejectNonJsonBody, async (req, res) => {
+    const { element, warnings } = await elementService.forActor(actorOf(req)).reactivateElement(req.params.id, req.body);
     res.json({ status: 'ok', data: element, warnings });
   });
 

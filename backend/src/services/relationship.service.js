@@ -2,6 +2,8 @@ import { ConflictError, NotFoundError } from '../errors/http-errors.js';
 import { withSession } from '../infrastructure/neo4j-session.js';
 import { createRunWrite } from '../infrastructure/run-write.js';
 import * as relationshipRepository from '../repositories/relationship.repository.js';
+import { bindActor } from '../security/actor.js';
+import { connectionResourceId, dependencyResourceId } from '../validation/audit.validation.js';
 import { validateElementId, validateEmptyBody } from '../validation/element.validation.js';
 import {
   validateConnectionPair,
@@ -23,6 +25,10 @@ import {
  * - Los listados son lecturas: no pasan por la cola.
  *
  * Las dependencias se inyectan para poder probar el servicio sin Neo4j.
+ *
+ * Escrituras auditadas (`forActor`): el AuditEvent usa como resourceId el id
+ * compuesto de la relación (`<dependiente>:<requerido>` en DEPENDS_ON; los dos
+ * UUID ordenados en CONNECTED_TO), en la misma transacción.
  */
 const LOG_TAG = 'relationships';
 
@@ -89,10 +95,10 @@ export function createRelationshipService({ openSession, writeQueue, repository 
    * `false` permite escribir; cualquier otro valor se rechaza (409).
    * @returns {Promise<{ dependentId: string, requiredId: string }>}
    */
-  async function createDependency(rawDependentId, body) {
+  async function createDependency(actor, rawDependentId, body) {
     const { dependentId, requiredId } = validateCreateDependencyInput(rawDependentId, body);
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await readExistingPair(tx, dependentId, requiredId, M.REQUIRED_NOT_FOUND);
       assertCanRelate(state.firstStatus, M.DEPENDENT_INACTIVE);
       assertCanRelate(state.secondStatus, M.REQUIRED_INACTIVE);
@@ -107,23 +113,25 @@ export function createRelationshipService({ openSession, writeQueue, repository 
 
       const created = await repository.createDependency(tx, dependentId, requiredId);
       if (!created) throw new ConflictError(M.STATE_CHANGED);
+      audit.record({ action: 'dependency.created', resourceType: 'Dependency', resourceId: dependencyResourceId(dependentId, requiredId) });
       return created;
-    });
+    }, { audit: actor });
   }
 
   /**
    * Elimina `dependiente -[:DEPENDS_ON]-> requerido`, aunque alguno esté
    * inactivo (6.15). 404 si un elemento o la relación no existen.
    */
-  async function deleteDependency(rawDependentId, rawRequiredId, body) {
+  async function deleteDependency(actor, rawDependentId, rawRequiredId, body) {
     const { dependentId, requiredId } = validateDependencyPair(rawDependentId, rawRequiredId);
     validateEmptyBody(body);
 
-    await runWrite(async (tx) => {
+    await runWrite(async (tx, audit) => {
       await readExistingPair(tx, dependentId, requiredId, M.REQUIRED_NOT_FOUND);
       const deleted = await repository.deleteDependency(tx, dependentId, requiredId);
       if (!(deleted > 0)) throw new NotFoundError(M.DEPENDENCY_NOT_FOUND);
-    });
+      audit.record({ action: 'dependency.deleted', resourceType: 'Dependency', resourceId: dependencyResourceId(dependentId, requiredId) });
+    }, { audit: actor });
   }
 
   /**
@@ -147,11 +155,11 @@ export function createRelationshipService({ openSession, writeQueue, repository 
    * dirección almacenada.
    * @returns {Promise<{ elementId: string, connectedElementId: string }>}
    */
-  async function createConnection(rawElementId, body) {
+  async function createConnection(actor, rawElementId, body) {
     const { elementId, connectedElementId } = validateCreateConnectionInput(rawElementId, body);
     const { lowId, highId } = canonicalConnectionPair(elementId, connectedElementId);
 
-    return runWrite(async (tx) => {
+    return runWrite(async (tx, audit) => {
       const state = await readExistingPair(tx, elementId, connectedElementId, M.CONNECTED_NOT_FOUND);
       assertCanRelate(state.firstStatus, M.ELEMENT_INACTIVE_CONNECTION);
       assertCanRelate(state.secondStatus, M.CONNECTED_INACTIVE);
@@ -162,20 +170,22 @@ export function createRelationshipService({ openSession, writeQueue, repository 
 
       const created = await repository.createConnection(tx, lowId, highId);
       if (!created) throw new ConflictError(M.STATE_CHANGED);
+      audit.record({ action: 'connection.created', resourceType: 'Connection', resourceId: connectionResourceId(elementId, connectedElementId) });
       return { elementId, connectedElementId };
-    });
+    }, { audit: actor });
   }
 
   /** Elimina la conexión, en cualquier orden y aunque algún elemento esté inactivo (6.15). */
-  async function deleteConnection(rawElementId, rawOtherId, body) {
+  async function deleteConnection(actor, rawElementId, rawOtherId, body) {
     const { elementId, connectedElementId } = validateConnectionPair(rawElementId, rawOtherId);
     validateEmptyBody(body);
 
-    await runWrite(async (tx) => {
+    await runWrite(async (tx, audit) => {
       await readExistingPair(tx, elementId, connectedElementId, M.CONNECTED_NOT_FOUND);
       const deleted = await repository.deleteConnection(tx, elementId, connectedElementId);
       if (!(deleted > 0)) throw new NotFoundError(M.CONNECTION_NOT_FOUND);
-    });
+      audit.record({ action: 'connection.deleted', resourceType: 'Connection', resourceId: connectionResourceId(elementId, connectedElementId) });
+    }, { audit: actor });
   }
 
   /**
@@ -189,12 +199,8 @@ export function createRelationshipService({ openSession, writeQueue, repository 
     return result;
   }
 
-  return Object.freeze({
-    createDependency,
-    deleteDependency,
-    listDependencies,
-    createConnection,
-    deleteConnection,
-    listConnections,
-  });
+  return bindActor(
+    { listDependencies, listConnections },
+    { createDependency, deleteDependency, createConnection, deleteConnection },
+  );
 }

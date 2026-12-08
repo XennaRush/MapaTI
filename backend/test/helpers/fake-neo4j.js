@@ -1,5 +1,6 @@
 import neo4j from 'neo4j-driver';
 
+import { AUDIT_QUERIES } from '../../src/repositories/audit.repository.js';
 import { ELEMENT_QUERIES } from '../../src/repositories/element.repository.js';
 
 /**
@@ -47,23 +48,51 @@ export function fakeRecord(row) {
  * @param {boolean} [options.replayWrite] Simula un reintento de executeWrite tras
  *   un resultado ambiguo: ejecuta la función transaccional dos veces y devuelve
  *   el resultado del segundo intento, como hace el driver.
+ * @param {Error} [options.auditFailsWith] Error que lanza la escritura de un
+ *   AuditEvent (fallo cerrado de las escrituras auditadas).
+ *
+ * El alta de AuditEvent (AUDIT_QUERIES.CREATE_AUDIT_EVENT, texto exacto) la
+ * atiende este doble para cualquier prueba: queda en `calls.runs` como el resto
+ * y, además, en `calls.auditEvents` (cada ejecución, con sus parámetros). Los
+ * eventos de una transacción solo se consideran confirmados si la función
+ * transaccional termina sin error: `calls.committedAuditEvents`.
  */
-export function createFakeDb({ onRun = () => [], failWith, closeFailsWith, replayWrite = false } = {}) {
+export function createFakeDb({ onRun = () => [], failWith, closeFailsWith, replayWrite = false, auditFailsWith } = {}) {
   const calls = {
     sessionsOpened: 0,
     sessionsClosed: 0,
     executeWrite: [],
     executeRead: [],
     runs: [],
+    auditEvents: [],
+    committedAuditEvents: [],
   };
+  let pendingAudit = [];
 
   const tx = {
     async run(query, params) {
       calls.runs.push({ query, params });
       if (failWith) throw failWith;
+      if (query === AUDIT_QUERIES.CREATE_AUDIT_EVENT) {
+        if (auditFailsWith) throw auditFailsWith;
+        calls.auditEvents.push(params);
+        pendingAudit.push(params);
+        return { records: [fakeRecord({ id: params.id })] };
+      }
       return { records: onRun(query, params).map(fakeRecord) };
     },
   };
+
+  /** Ejecuta un intento: los eventos solo se confirman si termina sin error. */
+  async function attempt(work) {
+    pendingAudit = [];
+    const result = await work(tx);
+    for (const event of pendingAudit) {
+      if (!calls.committedAuditEvents.some((e) => e.id === event.id)) calls.committedAuditEvents.push(event);
+    }
+    pendingAudit = [];
+    return result;
+  }
 
   function openSession() {
     calls.sessionsOpened += 1;
@@ -71,9 +100,9 @@ export function createFakeDb({ onRun = () => [], failWith, closeFailsWith, repla
       async executeWrite(work, config) {
         calls.executeWrite.push({ config });
         if (replayWrite) {
-          await work(tx); // primer intento: su resultado "no llega" al cliente
+          await attempt(work); // primer intento: su resultado "no llega" al cliente
         }
-        return work(tx);
+        return attempt(work);
       },
       async executeRead(work, config) {
         calls.executeRead.push({ config });

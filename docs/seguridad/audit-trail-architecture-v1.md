@@ -1,6 +1,6 @@
 # Arquitectura del registro de auditoría V1
 
-**Estado: diseño, pendiente de revisión final.** No implementado. Requiere el modelo v0.4 (`propuesta-modelo-v0.4.md`) para la opción recomendada.
+**Estado: implementado en el código (Audit Trail V1)** con la opción recomendada (§4: Neo4j, misma transacción), probado con dobles de Neo4j. **Pendiente:** crear la restricción y los índices de `AuditEvent` en AuraDB (`db:init`, no ejecutado). Contrato de la API y garantías reales: `docs/arquitectura/api-audit.md`. Lo implementado y sus desviaciones respecto a este diseño están en §9; el resto del documento se conserva como diseño de referencia.
 
 **Alcance académico**: eventos `AuditEvent` en Neo4j en la misma transacción que la escritura (§4), fallo cerrado (§6), evento mínimo (§3) y consulta básica (§7). Quedan como **mejoras futuras**: eventos de sesión persistidos, campos ampliados, exportación externa inmutable (§4.1), SIEM y retención con purga (§8).
 
@@ -111,3 +111,20 @@ Esta asimetría se acepta porque bloquear el inicio de sesión por un fallo del 
 ## 8. Retención
 
 Alcance académico: **sin purga**; los eventos se conservan durante la demostración. Mejora futura (D-9, valores provisionales sujetos a política organizacional): eventos persistentes 1 año; registros estructurados 30 días. Purga mediante un script de mantenimiento que pasa por la cola global (es una escritura), ejecutado manualmente o programado, y que deja a su vez un evento `audit.purged`.
+
+## 9. Implementación (Audit Trail V1)
+
+| Aspecto | Implementado | Respecto al diseño |
+|---|---|---|
+| Eventos del dominio | Las 21 acciones de elementos, relaciones, incidentes y técnicos (§2), `outcome: success`, en la misma `executeWrite` que el cambio. | Igual. |
+| Cuentas | `user.created` (script `users:create`, `actorId: "system"`). | `user.role_changed`, `user.deactivated`, etc. no existen: no hay operaciones que los produzcan. |
+| Autorización | `authz.denied` (`outcome: denied`) en una transacción propia, fallo abierto, solo para escrituras con 403. | Igual. |
+| Sesión (`auth.*`) | No se registra en `AuditEvent`. | Igual (mejora futura). |
+| Consulta | `GET /api/audit-events` (solo `audit:read`). | **Ruta distinta** (`/api/admin/audit` en el diseño). **No** se registra `audit.queried`: Audit Trail V1 excluye todos los GET. Se añaden los filtros `outcome` y `action`. |
+| `runWrite` | `runWrite(work, { audit })`; `work(tx, audit)` declara el evento con `audit.record(...)` cuando el cambio se ha aplicado; `runWrite` lo escribe después, en la misma función transaccional. Sin evento declarado → error (fallo cerrado). | Las operaciones sin cambio ya responden 404/409 y no llegan a declarar evento: no existe `outcome: noop`. |
+| Actor | `service.forActor({ actorId, requestId })` devuelve el servicio con el contexto fijado; una escritura sin actor falla. | Igual (parámetro explícito, sin variables globales). |
+| Idempotencia | Id del evento generado fuera de la función transaccional; `MERGE … ON CREATE SET`. | Añadido: un reintento del driver no duplica el evento. |
+| `requestId` | Middleware `request-id.js`: UUID nuevo por petición en `X-Request-Id`. | No se acepta uno del proxy (no hay proxy de confianza todavía). |
+| `incident.deleted` | Conserva actor, fecha e id. | Sin copia de campos (como prevé §5 para el alcance académico). |
+| Inmutabilidad | Append-only **por política de la aplicación**: no hay consultas ni endpoints de modificación o borrado. | Igual: **no** es técnicamente inmutable (§4.1). |
+| Esquema | `audit_event_id_unique` y los índices `audit_event_actor_id`, `audit_event_occurred_at`, `audit_event_resource (resourceType, resourceId)` en `db:init`. | Pendiente de ejecutar en AuraDB. |

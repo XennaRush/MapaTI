@@ -48,7 +48,7 @@ Representación en la API (opcionales ausentes omitidos):
 { "id": "…", "name": "Ana Pérez", "specialty": "Redes", "email": "ana.perez@example.com", "active": true }
 ```
 
-`email` es un dato personal: solo aparece en los endpoints de técnicos, nunca en el resumen `technician` de los incidentes (`{ id, name, active }`).
+`email` es un dato personal: solo aparece en los endpoints de técnicos, nunca en el resumen `technician` de los incidentes (`{ id, name, active }`). Desde RBAC V1 solo se incluye para cuentas con `technicians:read-contact` (`admin`, `operator`); para `viewer` la propiedad **no aparece** en ninguna respuesta (`presentTechnician`, `docs/seguridad/permissions-matrix-v1.md`). Permisos: lectura `technicians:read`; alta y edición `technicians:write`; desactivar y reactivar `technicians:lifecycle` (solo `admin`). Cada escritura deja un `AuditEvent` sin el email (`api-audit.md`).
 
 ## Endpoints
 

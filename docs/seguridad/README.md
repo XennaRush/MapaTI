@@ -1,6 +1,15 @@
 # Seguridad de MapaTI
 
-**Estado: diseño aprobado para la implementación académica (Security Architecture V1).** Ninguna funcionalidad de seguridad está implementada: autenticación, autorización, sesiones y auditoría **no existen todavía en el código**. Hoy cualquier cliente con acceso de red al backend puede leer y modificar todos los datos: MapaTI solo debe ejecutarse en entornos locales de confianza hasta completar al menos las fases 1–2 del roadmap académico.
+**Estado: diseño aprobado para la implementación académica (Security Architecture V1); fases 1 (autenticación), 2 (RBAC) y 3 (auditoría) implementadas en el código.** Pendiente: configurar y probar Auth0 real, y ejecutar la migración (`db:init`) y el alta de cuentas en AuraDB.
+
+| Fase | Estado |
+|---|---|
+| 1. Authentication Foundation | **Implementada** en el código y probada con un proveedor OIDC simulado: OIDC con Auth0 (`openid-client`), sesiones del backend, `UserAccount`, script `users:create`, `GET /api/me`, todo `/api` protegido salvo `GET /api/health`, pantalla de acceso. **Pendiente**: configurar Auth0 (`auth0-setup-v1.md`), probar el inicio de sesión real y migrar/verificar `UserAccount` en AuraDB. |
+| 2. RBAC | **Implementada** en el código y probada (backend y frontend): tabla única de permisos (`backend/src/security/policy.js`), `authorize(permiso)` con denegación por defecto en todos los endpoints, prueba que recorre las rutas, `email` oculto a `viewer`, `GET /api/health/neo4j` solo con `system:health`, `GET /api/me` con `permissions`, rutas protegidas y pantalla 403 en el frontend. |
+| 3. Audit Trail | **Implementada** en el código y probada con dobles de Neo4j: `AuditEvent` en la misma transacción que cada escritura (fallo cerrado), `authz.denied` para escrituras denegadas (fallo abierto), `GET /api/audit-events` y página `/audit` solo para `admin`. **Pendiente**: crear su restricción e índices en AuraDB (`db:init`). Append-only por política de la aplicación; **no** técnicamente inmutable. |
+| 4. Demo Readiness | Guion preparado (`demo-scenarios-v1.md`); su ejecución requiere Auth0 real y la migración en AuraDB. |
+
+La API no es accesible sin sesión y cada endpoint exige su permiso según el rol de la `UserAccount` (leído de Neo4j en cada petición). Rutas, cookies y respuestas: `docs/arquitectura/api-autenticacion.md`; auditoría: `docs/arquitectura/api-audit.md`.
 
 MapaTI es un **proyecto académico** (proyecto final universitario). Lo que se implementará está en «Alcance académico de implementación»; el resto del análisis (amenazas, comparativa de proveedores, plan completo, preparación para producción) se conserva como evidencia del diseño y como referencia para un entorno de producción.
 
@@ -16,7 +25,10 @@ Auditoría realizada sobre `develop` `522db56` (2026-12-07), sin conectar a Aura
 | `audit-trail-architecture-v1.md` | Eventos, estructura, alternativas de persistencia, recomendación (Neo4j en la misma transacción), datos que nunca se registran, política ante fallos y retención. |
 | `production-readiness-v1.md` | Referencia para producción (fuera del alcance académico): backend (entorno, CORS, cabeceras, limitación, tiempos, registros, health), AuraDB, frontend (CSP), despliegue de una instancia y lista de comprobación. |
 | `adr-001-arquitectura-seguridad-v1.md` | Registro de las decisiones arquitectónicas principales. |
-| `propuesta-modelo-v0.4.md` | Especificación mínima (aprobada como base de diseño, no implementada) de `UserAccount`, `AuditEvent` y `REPRESENTS` para el alcance académico. El modelo oficial sigue siendo v0.3. |
+| `propuesta-modelo-v0.4.md` | Especificación mínima aprobada de `UserAccount`, `AuditEvent` y `REPRESENTS`. Convertida en el modelo oficial `docs/modelo-datos/modelo-grafo-v0.4.md`. |
+| `auth0-setup-v1.md` | Configuración manual de Auth0 (Regular Web Application, URL de retorno y de cierre, RP-Initiated Logout), variables de `backend/.env` y registro de cuentas con `users:create`. |
+| `demo-scenarios-v1.md` | Escenarios de demostración para `admin`, `operator` y `viewer`: pantalla, endpoint y resultado esperado. |
+| `../pruebas/integracion-seguridad-v1.md` | Plan de la campaña de integración real con Auth0 y AuraDB (preparado, no ejecutado). |
 
 ## Alcance académico de implementación
 
@@ -58,13 +70,13 @@ Documentadas en el análisis, **no se implementarán** en el alcance académico:
 
 ## Roadmap de implementación académica
 
-Cada fase empieza solo con instrucciones explícitas. No se ha desarrollado ninguna.
+Cada fase empieza solo con instrucciones explícitas. Fases 1–3 implementadas en el código (pendientes de Auth0 real y de la migración en AuraDB); fase 4 con el guion preparado.
 
 | Fase | Alcance | Resultado demostrable |
 |---|---|---|
-| **1. Authentication Foundation** | Integración con Auth0 (tenant de desarrollo), OIDC con `openid-client`, sesiones del backend (cookie, caducidades, limpieza), `UserAccount` (migración v0.4 mínima tras su aprobación), script de cuentas, `GET /api/me`, proxy de Vite para el mismo origen. | Iniciar y cerrar sesión con Auth0; una cuenta no habilitada o desactivada no entra; las rutas de `/api` responden 401 sin sesión. |
-| **2. RBAC** | Roles, tabla de permisos, middleware `authorize()` con denegación por defecto, protección de todos los endpoints (incluido `GET /api/health/neo4j`), ocultación de `email` a `viewer`, restricciones por rol en el frontend. | Cada endpoint × rol devuelve el código esperado; la interfaz oculta lo que el rol no puede hacer. |
-| **3. Audit Trail** | `AuditEvent` en las escrituras importantes, en la misma transacción (`runWrite`), eventos `denied` para escrituras rechazadas, consulta básica `GET /api/admin/audit` (solo `admin`). | Una operación crea exactamente un evento; una transacción revertida no deja evento; el administrador consulta el historial por fecha, recurso o actor. |
+| **1. Authentication Foundation** (implementada en el código) | Integración con Auth0 (tenant de desarrollo), OIDC con `openid-client`, sesiones del backend (cookie, caducidades, limpieza), `UserAccount` (migración v0.4 mínima tras su aprobación), script de cuentas, `GET /api/me`, proxy de Vite para el mismo origen. | Iniciar y cerrar sesión con Auth0; una cuenta no habilitada o desactivada no entra; las rutas de `/api` responden 401 sin sesión. |
+| **2. RBAC** (implementada en el código) | Roles, tabla de permisos, middleware `authorize()` con denegación por defecto, protección de todos los endpoints (incluido `GET /api/health/neo4j`), ocultación de `email` a `viewer`, restricciones por rol en el frontend. | Cada endpoint × rol devuelve el código esperado; la interfaz oculta lo que el rol no puede hacer. |
+| **3. Audit Trail** (implementada en el código) | `AuditEvent` en las escrituras importantes, en la misma transacción (`runWrite`), eventos `denied` para escrituras rechazadas, consulta básica `GET /api/audit-events` (solo `admin`; el diseño la llamaba `GET /api/admin/audit`). | Una operación crea exactamente un evento; una transacción revertida no deja evento; el administrador consulta el historial por fecha, recurso o actor. |
 | **4. Demo Readiness** | Cuentas de prueba para cada rol, escenarios demostrables, comprobación integral de permisos, documentación técnica para la exposición. | Guion de demostración reproducible con los tres roles. |
 
 ## Resumen de la arquitectura propuesta
@@ -86,21 +98,21 @@ flowchart TB
 
 ## Decisiones
 
-Estado tras el cierre del diseño académico (2026-12-07). «Confirmada» significa aceptada para el diseño; **ninguna está implementada**.
+Estado tras el cierre del diseño académico (2026-12-07). «Confirmada» significa aceptada para el diseño. Implementadas en Authentication Foundation V1: D-1 (en código; Auth0 real pendiente de configurar), D-2 (`UserAccount`), D-3, D-4, D-5 y D-11. En RBAC V1 y Audit Trail V1: D-2 (`AuditEvent`), D-6, D-7 y D-8.
 
 | ID | Decisión | Estado | Alcance académico |
 |---|---|---|---|
 | D-1 | Proveedor de identidad | Confirmada para la demostración | Auth0 Free vía OIDC estándar, sin MFA ni passkeys obligatorias. Imponer passkeys a administradores (§3.1), Auth0 Essentials o Supabase Pro (§3.2) quedan como evaluación para producción. Salida: Keycloak u otro IdP OIDC. |
-| D-2 | Modelo v0.4 | **Aprobada** como base de diseño | `propuesta-modelo-v0.4.md`: `UserAccount`, `AuditEvent`, `REPRESENTS`. No se crea `modelo-grafo-v0.4.md` ni se migra todavía. |
+| D-2 | Modelo v0.4 | **Aprobada**; oficial en `docs/modelo-datos/modelo-grafo-v0.4.md` | `UserAccount` y `AuditEvent` implementados en el código (migración en AuraDB pendiente); `REPRESENTS` solo diseño. |
 | D-3 | Cliente OIDC del backend | Confirmada | `openid-client`. |
 | D-4 | Sesiones | Confirmada para el piloto | En memoria, cookie `HttpOnly` `SameSite=Lax` (`Secure` en producción), inactividad 30 min, absoluta 12 h, limpieza periódica. Se cierran al reiniciar; una sola instancia. |
 | D-5 | Topología | Confirmada | Mismo origen (proxy de Vite en desarrollo; proxy inverso si se despliega). |
-| D-6 | Privacidad de técnicos | Confirmada | `viewer` sin `email`; `name` y `specialty` visibles para usuarios autenticados. Cambio de contrato en la fase 2. |
-| D-7 | Eliminación de incidentes `open` | Confirmada | Solo `admin`. |
-| D-8 | Auditoría | Confirmada | `AuditEvent` en Neo4j en la misma transacción; fallo cerrado para escrituras del dominio; append-only por política de la aplicación. |
+| D-6 | Privacidad de técnicos | Confirmada e implementada | `viewer` sin `email` (la propiedad no aparece en las respuestas); `name` y `specialty` visibles para usuarios autenticados. |
+| D-7 | Eliminación de incidentes `open` | Confirmada e implementada | Solo `admin` (`incidents:delete`). |
+| D-8 | Auditoría | Confirmada e implementada | `AuditEvent` en Neo4j en la misma transacción; fallo cerrado para escrituras del dominio; append-only por política de la aplicación. |
 | D-9 | Retención | Mejora futura | Sin purga en la demostración (los eventos se conservan). Valores de referencia para producción: eventos 1 año, registros 30 días, sujetos a política organizacional. |
 | D-10 | Limitación de frecuencia | Mejora futura | `express-rate-limit` cuando se endurezca para producción; fuera del alcance académico. |
-| D-11 | Health checks | Confirmada | `GET /api/health` pública mínima; `GET /api/health/neo4j` autenticado (fase 2). |
+| D-11 | Health checks | Confirmada e implementada | `GET /api/health` pública mínima (sin `uptimeSeconds`); `GET /api/health/neo4j` exige sesión desde la fase 1 y `system:health` (admin, operator) desde la fase 2. |
 | D-12 | Nivel de AuraDB de producción | Aplazada | Mejora futura; la demostración usa la instancia actual. |
 
 Discrepancia detectada: la especificación de esta fase menciona Zustand como gestor de estado, pero el frontend no lo usa (H: `frontend/package.json` solo tiene `@tanstack/react-query`, `cytoscape`, `react`, `react-dom`, `react-router`). El diseño no lo necesita: la identidad viene de `GET /api/me` a través de TanStack Query.
@@ -109,9 +121,9 @@ Discrepancia detectada: la especificación de esta fase menciona Zustand como ge
 
 | Decisión | Estado del diseño | Implementación |
 |---|---|---|
-| Alta de cuentas mediante CLI | **Aprobada** | No implementada (fase 1) |
-| Registro de escrituras rechazadas con `outcome: denied` | **Aprobada** | No implementada (fase 3) |
-| Modelo v0.4 mínimo | **Aprobado** como base de diseño | No implementado ni migrado (fase 1) |
+| Alta de cuentas mediante CLI | **Aprobada** | Implementada (`npm run users:create`); no ejecutada contra AuraDB |
+| Registro de escrituras rechazadas con `outcome: denied` | **Aprobada** | Implementada (`authz.denied`, fallo abierto) |
+| Modelo v0.4 mínimo | **Aprobado**; `modelo-grafo-v0.4.md` | `UserAccount` y `AuditEvent` en el código; migración pendiente |
 
 **Alta de cuentas mediante CLI.** Proceso: (1) crear el usuario en Auth0; (2) obtener su `issuer` y `subject`; (3) ejecutar el script de MapaTI para registrar la `UserAccount`; (4) asignar explícitamente `admin`, `operator` o `viewer`; (5) solo las identidades registradas y activas pueden iniciar sesión. Reglas: sin registro público; sin creación automática de cuentas tras el inicio de sesión; sin contraseñas ni tokens almacenados; la identidad nunca se determina por email; el script no se expone por HTTP; rechaza duplicados de (`issuer`, `subject`) (o es idempotente si los datos coinciden); valida que el rol sea uno de los tres. Con él se prepararán las tres cuentas de demostración (fase 4).
 

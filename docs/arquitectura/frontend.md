@@ -25,8 +25,8 @@ No hay linter configurado (tampoco en el backend). Queda como decisión pendient
 ```
 frontend/
 ├── index.html
-├── vite.config.js            # servidor localhost:5173 (strictPort) y configuración de Vitest
-├── .env.example              # VITE_API_BASE_URL
+├── vite.config.js            # servidor localhost:5173 (strictPort), proxy de /api y /auth al backend, Vitest
+├── .env.example              # sin variables (mismo origen)
 ├── public/favicon.svg
 └── src/
     ├── main.jsx              # crea el cliente HTTP, el QueryClient y el router de datos
@@ -70,6 +70,7 @@ Cada funcionalidad vive en `features/<nombre>/`, con sus componentes, hooks y es
 
 | Ruta | Pantalla | API |
 |---|---|---|
+| `/login` | Pantalla de acceso (**pública**): botón «Iniciar sesión» hacia `/auth/login` y mensajes de `?error=` | `GET /api/me` (si ya hay sesión, vuelve a la ruta de regreso) |
 | `/` | Dashboard (panel operativo): métricas, carga de técnicos, incidentes recientes, estado del backend y de Neo4j y accesos rápidos | `GET /api/dashboard/summary`, `GET /api/health`, `GET /api/health/neo4j` |
 | `/elements` | Inventario de elementos, con acciones por fila | `GET /api/elements`; `POST /api/elements/:id/deactivate` \| `reactivate` |
 | `/elements/new` | Registro de un elemento | `POST /api/elements` |
@@ -82,13 +83,31 @@ Cada funcionalidad vive en `features/<nombre>/`, con sus componentes, hooks y es
 | `/technicians` | (Carga diferida, como `/technicians/new` y `/technicians/:id`.) Listado de técnicos con búsqueda por nombre, filtro de estado, orden y paginación en la URL | `GET /api/technicians` |
 | `/technicians/new` | Registro de un técnico | `POST /api/technicians` |
 | `/technicians/:id` | Detalle: edición, desactivar y reactivar | `GET` y `PATCH /api/technicians/:id`; `POST /api/technicians/:id/deactivate` \| `reactivate` |
+| `/audit` | (Carga diferida; solo `audit:read`, es decir, `admin`.) Registro de auditoría: tabla de eventos con fecha, usuario (nombre visible, nunca email), acción, recurso, id y resultado; filtros por usuario, acción, recurso, id, resultado y rango de fechas en la URL; paginación del backend. Solo lectura | `GET /api/audit-events` (`api-audit.md`) |
 | `*` | Página no encontrada | ninguna |
 
-La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/health/neo4j` (cada 30 s) para el indicador de conexión. Usa la misma caché que el panel.
+Todas las rutas salvo `/login` están dentro de `RequireAuth` (`src/features/auth/`): sin sesión llevan a `/login?returnTo=<ruta>`. Detalle en `api-autenticacion.md`.
+
+La barra superior consulta en todas las páginas `GET /api/health` y, solo con `system:health`, `GET /api/health/neo4j` (cada 30 s) para el indicador de conexión. Usa la misma caché que el panel. También muestra el usuario de la sesión (nombre y rol) y el botón «Cerrar sesión».
+
+### Permisos por rol (RBAC V1)
+
+La autoridad es siempre el backend; el frontend solo evita mostrar lo que el rol no puede hacer.
+
+- **`can(user, permiso)`** (`src/features/auth/permissions.js`) es la única comprobación: usa la lista `permissions` de `GET /api/me` (nunca deduce permisos del nombre del rol). `useCan()` la expone a los componentes. Un usuario sin sesión o un permiso desconocido → `false`.
+- **Rutas:** cada página está envuelta en `RequirePermission` (`routes.jsx`, `withPermission`) con el permiso de su módulo (`app/modules.js`) o de la acción (`/elements/new` → `elements:write`, `/technicians/new` → `technicians:write`, `/audit` → `audit:read`…). Sin permiso, una URL escrita a mano muestra `ForbiddenPage` («No tiene permiso para acceder a esta página», enlace al panel) y no se hace ninguna petición de la página.
+- **Navegación:** la barra lateral y los accesos rápidos del panel se filtran con `can`; «Auditoría» (sección «Administración») solo aparece con `audit:read`.
+- **Acciones ocultas sin permiso:** alta, edición y ciclo de vida de elementos; agregar o quitar dependencias y conexiones (`relationships:write`); registrar, editar y cambiar de estado incidentes; eliminar incidentes (`incidents:delete`, solo `admin`); asignar técnico (`incidents:assign`); alta, edición y ciclo de vida de técnicos (`technicians:write` / `lifecycle`, solo `admin`). Las columnas «Acciones» desaparecen si no queda ninguna acción.
+- **Email de técnicos:** columna y fila «Email» solo con `technicians:read-contact`; a `viewer` el backend ya no envía la propiedad.
+- **Neo4j:** sin `system:health` (`viewer`) no se consulta `/api/health/neo4j` ni se muestran su indicador ni su tarjeta.
+- **Caché entre usuarios:** `watchSessionUser` (`session.js`, montado en `AppProviders`) elimina todos los datos protegidos de la caché cuando cambia el usuario de la sesión o se cierra. Además, un `403` de cualquier petición (salvo `/api/me`) invalida `['auth', 'me']` (`onForbidden` del cliente): si el rol cambió, la interfaz se ajusta sin recargar.
+- Pruebas: `src/features/auth/Rbac.test.jsx`, `src/features/audit/AuditPage.test.jsx` y los contratos de permisos y auditoría en `src/services/api/contracts.test.js` (comparan con `backend/src/security/policy.js` y `audit.validation.js`).
 
 ## Cliente HTTP (`src/services/api/client.js`)
 
-- **URL base:** `VITE_API_BASE_URL`, leída una vez en `main.jsx` (`config.js`) y normalizada sin barra final. Si falta o no es una URL `http(s)`, toda petición falla con un error de configuración y no se hace ninguna llamada de red. Ningún componente contiene direcciones.
+- **Mismo origen (Authentication Foundation V1):** la aplicación usa la URL base `''` (rutas relativas `/api/...` y `/auth/...`) con `credentials: 'same-origin'`; Vite (desarrollo) o el proxy inverso (producción) las reenvían al backend. La sesión viaja en la cookie `HttpOnly` del backend: el cliente no maneja tokens. `VITE_API_BASE_URL` y `config.js` se eliminaron. Una URL base `null` (solo en pruebas) sigue produciendo el error `config` sin llamadas de red.
+- **401:** antes de lanzar el `ApiError`, el cliente llama a `onUnauthorized`, que marca la sesión como cerrada; la protección de rutas lleva a `/login` (ver `api-autenticacion.md`, «Frontend»).
+- **403:** el cliente llama a `onForbidden` (vuelve a consultar `/api/me`, ver «Permisos por rol») y lanza el `ApiError` con el mensaje del backend.
 - **Inyección:** el cliente llega a los hooks por contexto (`ApiClientProvider`). Las pruebas pasan uno con un `fetch` simulado. La aplicación no contiene mocks.
 - **Peticiones:** envían `Accept: application/json`. Solo se añade `Content-Type: application/json` cuando hay cuerpo, así que los GET y los `POST` sin cuerpo (desactivar, reactivar) son peticiones CORS «simples» (sin *preflight*). `PATCH` y los `POST` con JSON sí generan *preflight*, que el backend atiende (ver «CORS y origen»). Los parámetros `undefined`, `null` o vacíos no se envían.
 - **Respuestas:** cuerpo JSON. `204` y cuerpos vacíos devuelven `null`.
@@ -101,7 +120,7 @@ La barra superior consulta en todas las páginas `GET /api/health` y `GET /api/h
 
 | `kind` | Cuándo | Mensaje mostrado |
 |---|---|---|
-| `config` | Falta `VITE_API_BASE_URL` | «La URL del backend no está configurada (VITE_API_BASE_URL).» |
+| `config` | Cliente sin URL base (solo pruebas) | «La URL del backend no está configurada.» |
 | `network` | Sin respuesta: backend detenido, CORS rechazado, red | Lectura: «No se pudo conectar con el backend. Comprueba que está en ejecución.» Escritura: «…Si la operación llegó a enviarse, pudo haberse aplicado: comprueba el estado actual antes de repetirla.» |
 | `timeout` | Más de 15 s (lectura) o 60 s (escritura) | Lectura: «El backend no respondió a tiempo. Inténtalo de nuevo.» Escritura: «…La operación pudo haberse aplicado: comprueba el estado actual antes de repetirla.» |
 | `http` 4xx | Respuesta de error (400, 404, 409, 413…) | El `message` público del backend (p. ej. «Elemento no encontrado.», «El elemento ya está inactivo.»). |
@@ -118,7 +137,9 @@ El backend es la autoridad. `src/services/api/contracts.js` reproduce los catál
 
 ### `GET /api/health`
 
-`200 { status: 'ok', service: 'mapati-backend', timestamp, uptimeSeconds }`. Si no hay respuesta, el panel muestra «Sin conexión».
+`200 { status: 'ok', service: 'mapati-backend', timestamp }` (pública; liveness mínima, sin `uptimeSeconds` desde Authentication Foundation V1, así que el panel ya no muestra «Tiempo en ejecución»). Si no hay respuesta, el panel muestra «Sin conexión».
+
+`GET /api/health/neo4j` exige sesión, pero su sondeo automático no renueva la inactividad de la sesión (`api-autenticacion.md`).
 
 ### `GET /api/health/neo4j`
 
@@ -230,6 +251,8 @@ Backend local (`npm start`) y `vite preview` en `http://localhost:5173`. Solo pe
 Todas las respuestas incluyeron `Access-Control-Allow-Origin: http://localhost:5173`.
 
 ## CORS y origen
+
+> **Actualización (Authentication Foundation V1):** la aplicación es ahora de **mismo origen**: el navegador solo habla con `http://localhost:5173` y Vite reenvía `/api` y `/auth` al backend (`MAPATI_BACKEND_URL` permite otro puerto). Las peticiones de la aplicación ya no son de origen cruzado y no dependen de CORS, que el backend mantiene solo para herramientas de desarrollo. Las escrituras exigen `Origin` igual a `FRONTEND_ORIGIN` (`api-autenticacion.md`, «Mismo origen»). El resto de esta sección describe la configuración anterior y se conserva como referencia; `strictPort` y abrir con `localhost` siguen siendo necesarios (la cookie y la URL de retorno de Auth0 son de ese origen).
 
 El backend (`backend/src/app.js`) admite **un solo origen**, `FRONTEND_ORIGIN` (en `backend/.env.example`: `http://localhost:5173`). Responde siempre con ese valor en `Access-Control-Allow-Origin`, de modo que el navegador bloquea cualquier otro origen.
 
@@ -445,9 +468,7 @@ No existe eliminación física (modelo 6.14): la baja es la desactivación.
 
 ## Variables de entorno
 
-| Variable | Obligatoria | Ejemplo | Uso |
-|---|---|---|---|
-| `VITE_API_BASE_URL` | Sí | `http://localhost:3000` | URL base del backend, sin `/api` ni barra final. |
+El frontend **no necesita variables de entorno** desde Authentication Foundation V1 (mismo origen). `VITE_API_BASE_URL` ya no se usa. Para que el proxy de desarrollo apunte a otro puerto del backend, exportar en el shell `MAPATI_BACKEND_URL` (p. ej. `http://localhost:3001`); la lee `vite.config.js` y no llega al código del navegador.
 
 Vite incluye en el código del navegador **todas** las variables `VITE_*`. Por eso aquí solo puede haber valores públicos: nunca credenciales ni datos de Neo4j, que solo existen en el `.env` del backend.
 
@@ -463,7 +484,6 @@ npm run dev            # http://localhost:3000
 
 # 2. Frontend
 cd frontend
-cp .env.example .env   # VITE_API_BASE_URL=http://localhost:3000
 npm install
 npm run dev            # http://localhost:5173  (abrir con «localhost», no 127.0.0.1)
 ```
@@ -478,7 +498,7 @@ npm run build          # genera dist/ (excluido de Git)
 npm run preview        # sirve dist/ en http://localhost:5173
 ```
 
-`VITE_API_BASE_URL` se fija **al construir**: para otro backend hay que volver a construir.
+El build no contiene la dirección del backend: usa rutas relativas. `npm run preview` también reenvía `/api` y `/auth` al backend.
 
 ### Carga diferida
 
@@ -511,6 +531,8 @@ Sin `manualChunks` ni dependencias añadidas, y sin advertencias del build. El p
 `dist/` es estático. Para servirlo en producción hace falta un servidor que devuelva `index.html` en cualquier ruta (enrutado del lado del cliente).
 
 ## Despliegue: consideraciones operativas
+
+> **Actualización (Authentication Foundation V1):** el despliegue previsto es de mismo origen: un proxy inverso sirve `dist/` y reenvía `/api` y `/auth` al backend sin alterar `Origin`; `FRONTEND_ORIGIN` es el origen público (`https`) y la configuración de Auth0 es obligatoria en producción (`api-autenticacion.md`, `docs/seguridad/auth0-setup-v1.md`). Ya no hace falta un build por entorno ni CORS para la aplicación. Las viñetas siguientes describen el esquema anterior. No exponer MapaTI fuera de un entorno local de confianza antes de completar RBAC.
 
 - **Origen admitido hoy:** el backend solo permite por CORS `http://localhost:5173` (`FRONTEND_ORIGIN` en `backend/.env.example`).
 - **Desarrollo local:** el frontend debe ejecutarse y abrirse en esa dirección exacta (`npm run dev` o `npm run preview`, ambos fijados a `localhost:5173`).
@@ -561,7 +583,7 @@ npm run test:watch
 - Incidentes: sin historial de transiciones (el backend no lo guarda), escrituras no ejecutadas contra AuraDB en esta fase. Limitaciones completas en `incidents-ui.md`.
 - Análisis de impacto: resultado de una ejecución (no se actualiza solo); el truncamiento no indica cuántos afectados faltan; los afectados fuera del mapa no se dibujan. Limitaciones completas en `impact-analysis-ui.md`.
 - Explorador gráfico: solo consulta. No es una fotografía simultánea de la infraestructura (consultas por elemento, actualización manual) y no tiene límite visual. Limitaciones completas en `graph-explorer.md`.
-- Sin autenticación (no hay especificación).
+- Autenticación (Authentication Foundation V1): pantalla `/login`, todas las páginas protegidas y «Cerrar sesión». Restricciones por rol (RBAC V1) y página `/audit` (Audit Trail V1): ver «Permisos por rol». Detalle en `api-autenticacion.md` y `api-audit.md`.
 - Panel operativo: no se actualiza solo (sin sondeo; «Actualizar» o invalidación tras escrituras de esta pestaña). Los cambios hechos desde otra pestaña u otro usuario se ven al refrescar o cuando la caché caduca (30 s) y se vuelve al panel. «Activos» y «Activos sin técnico» no enlazan a un listado: `/incidents` no tiene esos filtros. Limitaciones del endpoint en `api-dashboard.md`.
 - La búsqueda distingue acentos (comportamiento del backend: «avila» no encuentra «Ávila»).
 - Sin linter.

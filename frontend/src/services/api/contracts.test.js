@@ -28,3 +28,38 @@ describe('contratos de Element frente al backend', () => {
     }
   });
 });
+
+describe('RBAC y auditoría frente al backend', () => {
+  it('ids de permiso y permisos por rol de las pruebas = backend/src/security/policy.js', async () => {
+    const policy = await import('../../../../backend/src/security/policy.js');
+    const { KNOWN_PERMISSIONS } = await import('../../features/auth/permissions.js');
+    const { ROLE_PERMISSIONS } = await import('../../test/utils.jsx');
+    expect([...KNOWN_PERMISSIONS].sort()).toEqual(Object.keys(policy.PERMISSIONS).sort());
+    for (const role of ['admin', 'operator', 'viewer']) {
+      expect([...ROLE_PERMISSIONS[role]].sort()).toEqual([...policy.permissionsFor(role)].sort());
+    }
+  });
+
+  it('catálogos, predeterminados y límites de auditoría = backend/src/validation/audit.validation.js', async () => {
+    const backendAudit = await import('../../../../backend/src/validation/audit.validation.js');
+    const audit = await import('./audit.js');
+    expect(audit.AUDIT_ACTIONS).toEqual(backendAudit.AUDIT_ACTIONS);
+    expect(audit.AUDIT_RESOURCE_TYPES).toEqual(backendAudit.AUDIT_RESOURCE_TYPES);
+    expect(audit.AUDIT_OUTCOMES).toEqual(backendAudit.AUDIT_OUTCOMES);
+    expect(audit.AUDIT_LIST_DEFAULTS).toEqual(backendAudit.AUDIT_LIST_DEFAULTS);
+    expect(audit.AUDIT_LIST_MAX_LIMIT).toBe(backendAudit.AUDIT_LIST_MAX_LIMIT);
+  });
+
+  it('todo estado de /audit que el frontend puede producir es aceptado por la validación del backend', async () => {
+    const backendAudit = await import('../../../../backend/src/validation/audit.validation.js');
+    const { readAuditListState } = await import('../../features/audit/auditModel.js');
+    const samples = ['', 'page=2&limit=100', 'actorId=system&outcome=denied&resourceType=Incident',
+      'from=2026-12-01T00:00:00.000Z&to=2026-12-08T00:00:00.000Z&action=authz.denied',
+      'limit=500&page=0&actorId=x@y.z&resourceId=libre'];
+    for (const s of samples) {
+      const state = readAuditListState(new URLSearchParams(s));
+      const query = Object.fromEntries(Object.entries(state).filter(([, v]) => v !== null).map(([k, v]) => [k, String(v)]));
+      expect(() => backendAudit.validateListAuditEventsQuery(query), s).not.toThrow();
+    }
+  });
+});
